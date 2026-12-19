@@ -69,12 +69,9 @@ pub fn open_editor(
             cairo::ImageSurface::create_from_png(&mut file)
                 .map_err(|e| format!("Couldn't read PNG {}: {e}", path.display()))
         })?;
-
     let (img_w, img_h) = (surface.width(), surface.height());
 
     let cfg = utils::load_config();
-    let border_color = rgba_from_arr(cfg.border_color);
-
     let state = Rc::new(RefCell::new(EditorState::new(
         Document::new(surface),
         path.clone(),
@@ -82,75 +79,30 @@ pub fn open_editor(
     )));
 
     let filename = utils::display_title(&path);
-    let (window_w, window_h) =
-        utils::initial_window_size((img_w, img_h), WINDOW_HEIGHT_PADDING, smallest_monitor());
-
-    let window = libadwaita::ApplicationWindow::builder()
-        .application(app)
-        .title(&filename)
-        .default_width(window_w)
-        .default_height(window_h)
-        .icon_name(utils::APP_ID)
-        .build();
-
-    // === Window accent border ===
+    let window = build_window(app, &filename, (img_w, img_h));
     // The border color is a shared setting, so one provider serves every window of the process
-    window.add_css_class("screen-snipper-bordered");
-    let border_css = shared_css(&border_color);
+    let border_css = shared_css(&rgba_from_arr(cfg.border_color));
 
-    // === HeaderBar: undo/redo on the left, title with size, menu on the right ===
-    let header = libadwaita::HeaderBar::new();
+    // === Header ===
     let window_title = libadwaita::WindowTitle::new(&filename, &format!("{img_w} × {img_h}"));
     window
         .bind_property("title", &window_title, "title")
         .sync_create()
         .build();
-    header.set_title_widget(Some(&window_title));
-    header.pack_end(&build_header_menu(state.clone(), &border_css, &window));
-
-    // Buttons are created here and laid out in the bottom bar
-    // Buttons are bound to window actions: sensitivity and shortcuts
-    // (register_accels) belong to the action
-    let undo_btn = gtk::Button::builder()
-        .icon_name("edit-undo-symbolic")
-        .tooltip_text("Undo (Ctrl+Z)")
-        .action_name("win.undo")
-        .build();
-    let redo_btn = gtk::Button::builder()
-        .icon_name("edit-redo-symbolic")
-        .tooltip_text("Redo (Ctrl+Y / Ctrl+Shift+Z)")
-        .action_name("win.redo")
-        .build();
-    header.pack_start(&undo_btn);
-    header.pack_start(&redo_btn);
     // The label shows the current scale: it explains why small text looks blurry
     // and that a click switches to actual size
     let zoom_label = gtk::Label::builder().width_chars(4).build();
-    header.pack_end(
-        &gtk::ToggleButton::builder()
-            .child(&zoom_label)
-            .tooltip_text(
-                "Fit / Actual Size (Ctrl+0). Ctrl+drag over the screenshot zooms into an area",
-            )
-            .action_name("win.actual-size")
-            .build(),
-    );
     // Without Telegram Desktop installed there is no button and no action
     let telegram = gio::DesktopAppInfo::new(TELEGRAM_DESKTOP_ID);
-    if let Some(app) = &telegram {
-        let image = match app.icon() {
-            Some(icon) => gtk::Image::from_gicon(&icon),
-            None => gtk::Image::from_icon_name("document-send-symbolic"),
-        };
-        image.set_pixel_size(TELEGRAM_ICON_SIZE);
-        header.pack_end(
-            &gtk::Button::builder()
-                .child(&image)
-                .tooltip_text("Send to Telegram")
-                .action_name("win.send-to-telegram")
-                .build(),
-        );
-    }
+    let header = build_header(
+        &window_title,
+        &zoom_label,
+        &build_header_menu(state.clone(), &border_css, &window),
+        telegram.as_ref(),
+    );
+
+    // === Bottom bar ===
+    // The file buttons are created here and laid out in the bottom bar
     let copy_btn = gtk::Button::builder()
         .label("Copy")
         .tooltip_text("Copy the screenshot with the drawing (Ctrl+C)")
@@ -171,33 +123,17 @@ pub fn open_editor(
         )
         .tooltip_text("Put the screenshot on the collage board")
         .build();
+    let bottom_bar = build_bottom_bar(state.clone(), &board_btn, &copy_btn, &copy_close_btn);
 
     // === Canvas ===
     let drawing_area = gtk::DrawingArea::new();
     drawing_area.set_vexpand(true);
     drawing_area.set_hexpand(true);
-    let toasts = libadwaita::ToastOverlay::new();
-
-    // Text is typed in a popover at the click: the entry handles input methods
-    // and layouts, the canvas shows the text as it will be drawn
-    let text_entry = gtk::Entry::builder()
-        .placeholder_text("Text")
-        .width_chars(24)
-        .build();
-    let text_popover = gtk::Popover::builder()
-        .child(&text_entry)
-        .position(gtk::PositionType::Bottom)
-        .build();
-    text_popover.set_parent(&drawing_area);
-    // A popover is not a child the canvas releases by itself
-    {
-        let text_popover = text_popover.clone();
-        drawing_area.connect_destroy(move |_| text_popover.unparent());
-    }
-
+    let (text_entry, text_popover) = build_text_entry(&drawing_area);
     // At a zoom the canvas asks for the zoomed image size and scrolls; when fitting
     // it asks for nothing and fit_transform shrinks the image into the window
     let scroller = gtk::ScrolledWindow::builder().child(&drawing_area).build();
+    let toasts = libadwaita::ToastOverlay::new();
 
     // Weak references: a handler holding its own window or widget forms a cycle
     // that GTK4 does not break on close — in a shared process that leaks the editor
@@ -216,6 +152,129 @@ pub fn open_editor(
         copies: Rc::new(std::cell::Cell::new(0)),
     };
 
+    // === Handlers ===
+    connect_canvas(&editor, &drawing_area);
+    connect_pointer(&editor, &drawing_area);
+    connect_text_entry(&editor, &text_entry, &text_popover);
+    connect_history_buttons(&window);
+    install_actions(&editor, &window, telegram);
+    connect_add_to_board(&editor, &board_btn, app);
+    connect_autosave(&editor, &window);
+
+    // === Assemble window ===
+    let toolbar_view = libadwaita::ToolbarView::builder()
+        .bottom_bar_style(libadwaita::ToolbarStyle::Raised)
+        .build();
+    toolbar_view.add_top_bar(&header);
+    toolbar_view.add_bottom_bar(&bottom_bar);
+    toolbar_view.set_content(Some(&scroller));
+    toasts.set_child(Some(&toolbar_view));
+
+    window.set_content(Some(&toasts));
+    editor.sync();
+    window.present();
+
+    if options.copy_on_open {
+        let st = state.borrow();
+        if let Err(e) = copy_surface_to_clipboard(st.doc.image(), &window.clipboard()) {
+            eprintln!("Failed to copy image on open: {e}");
+        }
+    }
+    Ok(())
+}
+
+/// The editor window, sized for the image, with the accent border.
+fn build_window(
+    app: &libadwaita::Application,
+    title: &str,
+    image_size: (i32, i32),
+) -> libadwaita::ApplicationWindow {
+    let (width, height) =
+        utils::initial_window_size(image_size, WINDOW_HEIGHT_PADDING, smallest_monitor());
+    let window = libadwaita::ApplicationWindow::builder()
+        .application(app)
+        .title(title)
+        .default_width(width)
+        .default_height(height)
+        .icon_name(utils::APP_ID)
+        .build();
+    window.add_css_class("screen-snipper-bordered");
+    window
+}
+
+/// Header bar: undo/redo on the left, the title in the middle, the zoom toggle,
+/// Telegram and the menu on the right. Buttons are bound to window actions:
+/// sensitivity and shortcuts (`register_accels`) belong to the action.
+fn build_header(
+    window_title: &libadwaita::WindowTitle,
+    zoom_label: &gtk::Label,
+    menu: &gtk::MenuButton,
+    telegram: Option<&gio::DesktopAppInfo>,
+) -> libadwaita::HeaderBar {
+    let header = libadwaita::HeaderBar::new();
+    header.set_title_widget(Some(window_title));
+    header.pack_end(menu);
+
+    let undo_btn = gtk::Button::builder()
+        .icon_name("edit-undo-symbolic")
+        .tooltip_text("Undo (Ctrl+Z)")
+        .action_name("win.undo")
+        .build();
+    let redo_btn = gtk::Button::builder()
+        .icon_name("edit-redo-symbolic")
+        .tooltip_text("Redo (Ctrl+Y / Ctrl+Shift+Z)")
+        .action_name("win.redo")
+        .build();
+    header.pack_start(&undo_btn);
+    header.pack_start(&redo_btn);
+    header.pack_end(
+        &gtk::ToggleButton::builder()
+            .child(zoom_label)
+            .tooltip_text(
+                "Fit / Actual Size (Ctrl+0). Ctrl+drag over the screenshot zooms into an area",
+            )
+            .action_name("win.actual-size")
+            .build(),
+    );
+    if let Some(app) = telegram {
+        let image = match app.icon() {
+            Some(icon) => gtk::Image::from_gicon(&icon),
+            None => gtk::Image::from_icon_name("document-send-symbolic"),
+        };
+        image.set_pixel_size(TELEGRAM_ICON_SIZE);
+        header.pack_end(
+            &gtk::Button::builder()
+                .child(&image)
+                .tooltip_text("Send to Telegram")
+                .action_name("win.send-to-telegram")
+                .build(),
+        );
+    }
+    header
+}
+
+/// Text is typed in a popover at the click: the entry handles input methods
+/// and layouts, the canvas shows the text as it will be drawn.
+fn build_text_entry(drawing_area: &gtk::DrawingArea) -> (gtk::Entry, gtk::Popover) {
+    let text_entry = gtk::Entry::builder()
+        .placeholder_text("Text")
+        .width_chars(24)
+        .build();
+    let text_popover = gtk::Popover::builder()
+        .child(&text_entry)
+        .position(gtk::PositionType::Bottom)
+        .build();
+    text_popover.set_parent(drawing_area);
+    // A popover is not a child the canvas releases by itself
+    {
+        let text_popover = text_popover.clone();
+        drawing_area.connect_destroy(move |_| text_popover.unparent());
+    }
+    (text_entry, text_popover)
+}
+
+/// The canvas draws the state and ends typing when its size changes.
+fn connect_canvas(editor: &Editor, drawing_area: &gtk::DrawingArea) {
     {
         let editor = editor.clone();
         // The image moves with a new size, the popover would stay behind: typing ends.
@@ -230,106 +289,122 @@ pub fn open_editor(
         });
     }
 
-    {
-        let state = state.clone();
-        drawing_area.set_draw_func(move |da, cr, _width, _height| {
-            let state = state.borrow();
+    let state = editor.state.clone();
+    drawing_area.set_draw_func(move |da, cr, _width, _height| {
+        draw_canvas(cr, &state.borrow(), da);
+    });
+}
 
-            let (r, g, b) = utils::CANVAS_BG;
-            cr.set_source_rgb(r, g, b);
-            let _ = cr.paint();
+/// The canvas: background, the screenshot with its marks, the gesture in progress,
+/// the frame of the live mark.
+fn draw_canvas(cr: &cairo::Context, state: &EditorState, da: &gtk::DrawingArea) {
+    let (r, g, b) = utils::CANVAS_BG;
+    cr.set_source_rgb(r, g, b);
+    let _ = cr.paint();
 
-            let crop = state.doc.crop();
-            let (img_w, img_h) = (crop.width as f64, crop.height as f64);
-            // The same transform as the input uses: the zoom or fitting the window
-            let (scale, offset_x, offset_y) = view_transform(&state, da);
-            // The monitor scale applies after drawing: on a 2x screen 100% is
-            // already an enlargement
-            let device_scale = da
-                .native()
-                .and_then(|native| native.surface())
-                .map_or(1.0, |surface| surface.scale());
+    let crop = state.doc.crop();
+    let (img_w, img_h) = (crop.width as f64, crop.height as f64);
+    // The same transform as the input uses: the zoom or fitting the window
+    let (scale, offset_x, offset_y) = view_transform(state, da);
+    // The monitor scale applies after drawing: on a 2x screen 100% is
+    // already an enlargement
+    let device_scale = da
+        .native()
+        .and_then(|native| native.surface())
+        .map_or(1.0, |surface| surface.scale());
 
-            cr.save().ok();
-            cr.translate(offset_x, offset_y);
-            cr.scale(scale, scale);
-            // Drawing past the image edge won't reach the file — don't show it on screen either
-            cr.rectangle(0.0, 0.0, img_w, img_h);
-            cr.clip();
+    cr.save().ok();
+    cr.translate(offset_x, offset_y);
+    cr.scale(scale, scale);
+    // Drawing past the image edge won't reach the file — don't show it on screen either
+    cr.rectangle(0.0, 0.0, img_w, img_h);
+    cr.clip();
 
-            // A mark being moved or retyped is drawn below in its new form
-            let skip = state.hidden_mark();
-            if let Err(e) = state.doc.paint_except(cr, skip, scale * device_scale > 1.0) {
-                eprintln!("Failed to draw: {e}");
-            }
+    // A mark being moved or retyped is drawn below in its new form
+    let skip = state.hidden_mark();
+    if let Err(e) = state.doc.paint_except(cr, skip, scale * device_scale > 1.0) {
+        eprintln!("Failed to draw: {e}");
+    }
+    draw_gesture(cr, state, scale);
 
-            // Preview of the current tool, in the coordinates of the original image
-            cr.save().ok();
-            cr.translate(-crop.x as f64, -crop.y as f64);
-            if let Some(stroke) = state.brush.current_stroke() {
-                stroke.draw(cr);
-            }
-            if let Gesture::Typing { draft, .. } = &state.gesture {
-                draft.draw(cr);
-            }
-            if let (Gesture::Moving { .. }, Some((_, item))) = (&state.gesture, state.live_mark()) {
-                item.draw(cr);
-            }
-            if let Some(rect) = state
-                .rect
-                .current_rect(state.brush.color(), state.brush.width())
-            {
-                if matches!(state.gesture, Gesture::ZoomArea) {
-                    // The area may reach over the background around the image
-                    cr.reset_clip();
-                    draw_dashed_frame(cr, (rect.x, rect.y, rect.width, rect.height), scale);
-                } else if state.active_tool == ActiveTool::Crop {
-                    // Shade what will be cut off, outline what stays
-                    cr.set_fill_rule(cairo::FillRule::EvenOdd);
-                    cr.rectangle(crop.x as f64, crop.y as f64, img_w, img_h);
-                    cr.rectangle(rect.x, rect.y, rect.width, rect.height);
-                    cr.set_source_rgba(0.0, 0.0, 0.0, CROP_SHADE_ALPHA);
-                    let _ = cr.fill();
-                    cr.set_source_rgb(1.0, 1.0, 1.0);
-                    cr.set_line_width(1.0 / scale);
-                    cr.rectangle(rect.x, rect.y, rect.width, rect.height);
-                    let _ = cr.stroke();
-                } else {
-                    rect.draw(cr);
-                }
-            }
-            cr.restore().ok();
+    // A thin light outline along the image edge, on top: a dark screenshot
+    // would otherwise merge with the dark canvas. Inside the image, so it
+    // stays visible when the image fills the canvas
+    let px = 1.0 / scale;
+    cr.set_source_rgba(1.0, 1.0, 1.0, IMAGE_OUTLINE_ALPHA);
+    cr.set_line_width(px);
+    cr.rectangle(px / 2.0, px / 2.0, img_w - px, img_h - px);
+    let _ = cr.stroke();
 
-            // A thin light outline along the image edge, on top: a dark screenshot
-            // would otherwise merge with the dark canvas. Inside the image, so it
-            // stays visible when the image fills the canvas
-            let px = 1.0 / scale;
-            cr.set_source_rgba(1.0, 1.0, 1.0, IMAGE_OUTLINE_ALPHA);
-            cr.set_line_width(px);
-            cr.rectangle(px / 2.0, px / 2.0, img_w - px, img_h - px);
-            let _ = cr.stroke();
-
-            // The frame is not clipped to the image: a mark dragged off it stays
-            // visible, so it can be dragged back or deleted. While retyping, the
-            // popover marks the text
-            let retyping = matches!(
-                state.gesture,
-                Gesture::Typing {
-                    target: Some(_),
-                    ..
-                }
-            );
-            if let Some((_, item)) = state.live_mark().filter(|_| !retyping) {
-                cr.translate(-crop.x as f64, -crop.y as f64);
-                cr.reset_clip();
-                draw_selection_frame(cr, &item, scale);
-            }
-
-            cr.restore().ok();
-        });
+    // The frame is not clipped to the image: a mark dragged off it stays
+    // visible, so it can be dragged back or deleted. While retyping, the
+    // popover marks the text
+    let retyping = matches!(
+        state.gesture,
+        Gesture::Typing {
+            target: Some(_),
+            ..
+        }
+    );
+    if let Some((_, item)) = state.live_mark().filter(|_| !retyping) {
+        cr.translate(-crop.x as f64, -crop.y as f64);
+        cr.reset_clip();
+        draw_selection_frame(cr, &item, scale);
     }
 
-    // === Mouse events ===
+    cr.restore().ok();
+}
+
+/// Preview of the gesture in progress: the unfinished stroke, the typed text, the
+/// mark being moved, the rectangle, crop or zoom area. `cr` is at the crop corner;
+/// the marks are in the coordinates of the original image.
+fn draw_gesture(cr: &cairo::Context, state: &EditorState, scale: f64) {
+    let crop = state.doc.crop();
+    cr.save().ok();
+    cr.translate(-crop.x as f64, -crop.y as f64);
+    if let Some(stroke) = state.brush.current_stroke() {
+        stroke.draw(cr);
+    }
+    if let Gesture::Typing { draft, .. } = &state.gesture {
+        draft.draw(cr);
+    }
+    if let (Gesture::Moving { .. }, Some((_, item))) = (&state.gesture, state.live_mark()) {
+        item.draw(cr);
+    }
+    if let Some(rect) = state
+        .rect
+        .current_rect(state.brush.color(), state.brush.width())
+    {
+        if matches!(state.gesture, Gesture::ZoomArea) {
+            // The area may reach over the background around the image
+            cr.reset_clip();
+            draw_dashed_frame(cr, (rect.x, rect.y, rect.width, rect.height), scale);
+        } else if state.active_tool == ActiveTool::Crop {
+            // Shade what will be cut off, outline what stays
+            cr.set_fill_rule(cairo::FillRule::EvenOdd);
+            cr.rectangle(
+                crop.x as f64,
+                crop.y as f64,
+                crop.width as f64,
+                crop.height as f64,
+            );
+            cr.rectangle(rect.x, rect.y, rect.width, rect.height);
+            cr.set_source_rgba(0.0, 0.0, 0.0, CROP_SHADE_ALPHA);
+            let _ = cr.fill();
+            cr.set_source_rgb(1.0, 1.0, 1.0);
+            cr.set_line_width(1.0 / scale);
+            cr.rectangle(rect.x, rect.y, rect.width, rect.height);
+            let _ = cr.stroke();
+        } else {
+            rect.draw(cr);
+        }
+    }
+    cr.restore().ok();
+}
+
+/// Pointer on the canvas: the left button draws, moves the live mark or outlines an
+/// area to zoom into (`EditorState::press`), Ctrl+wheel zooms.
+fn connect_pointer(editor: &Editor, drawing_area: &gtk::DrawingArea) {
     let press_gesture = gtk::GestureClick::new();
     press_gesture.set_button(1);
 
@@ -372,40 +447,11 @@ pub fn open_editor(
         });
     }
 
-    // Typing: the canvas shows the text as it will be drawn
-    {
-        let (state, da) = (state.clone(), drawing_area.downgrade());
-        text_entry.connect_changed(move |entry| {
-            state.borrow_mut().set_typed_text(&entry.text());
-            if let Some(da) = da.upgrade() {
-                da.queue_draw();
-            }
-        });
-    }
-    {
-        let text_popover = text_popover.downgrade();
-        text_entry.connect_activate(move |_| {
-            if let Some(popover) = text_popover.upgrade() {
-                popover.popdown();
-            }
-        });
-    }
-    // Enter, Escape or a click elsewhere end typing; the typed text stays —
-    // Undo removes it like any other mark
     {
         let editor = editor.clone();
-        text_popover.connect_closed(move |_| {
-            editor.state.borrow_mut().commit_text();
-            editor.sync();
-        });
-    }
-
-    {
-        let state = state.clone();
-        let da = drawing_area.downgrade();
         press_gesture.connect_cancel(move |_g, _seq| {
-            state.borrow_mut().cancel();
-            if let Some(da) = da.upgrade() {
+            editor.state.borrow_mut().cancel();
+            if let Some(da) = editor.da.upgrade() {
                 da.queue_draw();
             }
         });
@@ -413,15 +459,16 @@ pub fn open_editor(
 
     let motion = gtk::EventControllerMotion::new();
     {
-        let state = state.clone();
-        let da = drawing_area.downgrade();
+        let editor = editor.clone();
         motion.connect_motion(move |ctrl, x, y| {
-            let Some(da) = da.upgrade() else { return };
+            let Some(da) = editor.da.upgrade() else {
+                return;
+            };
             // Shift draws a straight line from the press point
             let straight = ctrl
                 .current_event_state()
                 .contains(gdk::ModifierType::SHIFT_MASK);
-            let mut st = state.borrow_mut();
+            let mut st = editor.state.borrow_mut();
             st.pointer = canvas_to_page(&da, x, y);
             let at = screen_to_image(&st, &da, x, y);
             let cursor = st.cursor(at, view_transform(&st, &da).0);
@@ -436,10 +483,7 @@ pub fn open_editor(
         });
     }
 
-    drawing_area.add_controller(press_gesture);
-    drawing_area.add_controller(motion);
-
-    // === Ctrl+wheel zooms around the pointer; without Ctrl the wheel scrolls ===
+    // Ctrl+wheel zooms around the pointer; without Ctrl the wheel scrolls
     let wheel = gtk::EventControllerScroll::new(
         gtk::EventControllerScrollFlags::VERTICAL | gtk::EventControllerScrollFlags::DISCRETE,
     );
@@ -459,9 +503,39 @@ pub fn open_editor(
             glib::Propagation::Stop
         });
     }
-    drawing_area.add_controller(wheel);
 
-    // === Mouse Back / Forward buttons: undo / redo, as browsers go back and forward ===
+    drawing_area.add_controller(press_gesture);
+    drawing_area.add_controller(motion);
+    drawing_area.add_controller(wheel);
+}
+
+/// Typing: the canvas shows the text as it will be drawn. Enter, Escape or a click
+/// elsewhere end typing; the typed text stays — Undo removes it like any other mark.
+fn connect_text_entry(editor: &Editor, text_entry: &gtk::Entry, text_popover: &gtk::Popover) {
+    {
+        let editor = editor.clone();
+        text_entry.connect_changed(move |entry| {
+            editor.state.borrow_mut().set_typed_text(&entry.text());
+            if let Some(da) = editor.da.upgrade() {
+                da.queue_draw();
+            }
+        });
+    }
+    {
+        let editor = editor.clone();
+        text_entry.connect_activate(move |_| editor.finish_text());
+    }
+    {
+        let editor = editor.clone();
+        text_popover.connect_closed(move |_| {
+            editor.state.borrow_mut().commit_text();
+            editor.sync();
+        });
+    }
+}
+
+/// Mouse Back / Forward buttons: undo / redo, as browsers go back and forward.
+fn connect_history_buttons(window: &libadwaita::ApplicationWindow) {
     let history_buttons = gtk::GestureClick::builder().button(0).build();
     history_buttons.connect_pressed(|g, _n, _x, _y| {
         let action = match g.current_button() {
@@ -474,15 +548,23 @@ pub fn open_editor(
         }
     });
     window.add_controller(history_buttons);
+}
 
-    // === Tool: the tool buttons are bound to it, the choice applies to new marks ===
+/// Window actions (`win.*`): the tool, undo/redo, copy, save, delete the live mark,
+/// zoom, and sending to Telegram when it is installed.
+fn install_actions(
+    editor: &Editor,
+    window: &libadwaita::ApplicationWindow,
+    telegram: Option<gio::DesktopAppInfo>,
+) {
+    // The tool buttons are bound to the tool action, the choice applies to new marks
     let tool = gio::SimpleAction::new_stateful(
         "tool",
         Some(glib::VariantTy::STRING),
         &ActiveTool::Brush.name().to_variant(),
     );
     {
-        let state = state.clone();
+        let state = editor.state.clone();
         tool.connect_change_state(move |action, value| {
             let Some(next) = value
                 .and_then(|v| v.get::<String>())
@@ -497,7 +579,6 @@ pub fn open_editor(
     }
     window.add_action(&tool);
 
-    // === Window actions: undo/redo, copy, save, delete the live mark ===
     // `win.delete` shares its shortcut with the board's action of the same name
     let actions = [
         ("undo", Action::Undo),
@@ -519,8 +600,8 @@ pub fn open_editor(
         window.add_action(&simple);
     }
 
-    // === Fit / actual size: 1 image pixel per screen pixel for fine marks. The state
-    // is "not fitting": at any other zoom it is on, and switching it off fits again ===
+    // Fit / actual size: 1 image pixel per screen pixel for fine marks. The state
+    // is "not fitting": at any other zoom it is on, and switching it off fits again
     let actual_size = gio::SimpleAction::new_stateful("actual-size", None, &false.to_variant());
     {
         let editor = editor.clone();
@@ -531,67 +612,43 @@ pub fn open_editor(
         });
     }
     window.add_action(&actual_size);
+}
 
-    // === Bottom bar ===
-    let bottom_bar = build_bottom_bar(state.clone(), &board_btn, &copy_btn, &copy_close_btn);
-
-    // === "Add to Board": the screenshot with the drawing goes to the board, the editor closes ===
-    {
-        let (state, app, window) = (state.clone(), app.clone(), window.downgrade());
-        board_btn.connect_clicked(move |_| {
-            let Some(window) = window.upgrade() else {
-                return;
-            };
-            let surface = state.borrow().doc.render();
-            match surface {
-                Ok(surface) => {
-                    crate::board::add_to_board(&app, surface);
-                    window.close();
-                }
-                Err(e) => eprintln!("Failed to render: {e}"),
+/// "Add to Board": the screenshot with the drawing goes to the board, the editor closes.
+fn connect_add_to_board(editor: &Editor, board_btn: &gtk::Button, app: &libadwaita::Application) {
+    let (editor, app) = (editor.clone(), app.clone());
+    board_btn.connect_clicked(move |_| {
+        let Some(window) = editor.window.upgrade() else {
+            return;
+        };
+        let surface = editor.state.borrow().doc.render();
+        match surface {
+            Ok(surface) => {
+                crate::board::add_to_board(&app, surface);
+                window.close();
             }
-        });
-    }
-
-    // === Autosave on close ===
-    // If saving fails the window stays open, otherwise the drawing would be lost silently
-    {
-        let editor = editor.clone();
-        window.connect_close_request(move |win| {
-            editor.finish_text();
-            if !editor.state.borrow().doc.is_dirty() {
-                return glib::Propagation::Proceed;
-            }
-            match editor.save() {
-                Ok(()) => glib::Propagation::Proceed,
-                Err(e) => {
-                    confirm_close_unsaved(win, &editor.state, &e);
-                    glib::Propagation::Stop
-                }
-            }
-        });
-    }
-
-    // === Assemble window ===
-    let toolbar_view = libadwaita::ToolbarView::builder()
-        .bottom_bar_style(libadwaita::ToolbarStyle::Raised)
-        .build();
-    toolbar_view.add_top_bar(&header);
-    toolbar_view.add_bottom_bar(&bottom_bar);
-    toolbar_view.set_content(Some(&scroller));
-    toasts.set_child(Some(&toolbar_view));
-
-    window.set_content(Some(&toasts));
-    editor.sync();
-    window.present();
-
-    if options.copy_on_open {
-        let st = state.borrow();
-        if let Err(e) = copy_surface_to_clipboard(st.doc.image(), &window.clipboard()) {
-            eprintln!("Failed to copy image on open: {e}");
+            Err(e) => eprintln!("Failed to render: {e}"),
         }
-    }
-    Ok(())
+    });
+}
+
+/// Autosave on close. If saving fails the window stays open, otherwise the drawing
+/// would be lost silently.
+fn connect_autosave(editor: &Editor, window: &libadwaita::ApplicationWindow) {
+    let editor = editor.clone();
+    window.connect_close_request(move |win| {
+        editor.finish_text();
+        if !editor.state.borrow().doc.is_dirty() {
+            return glib::Propagation::Proceed;
+        }
+        match editor.save() {
+            Ok(()) => glib::Propagation::Proceed,
+            Err(e) => {
+                confirm_close_unsaved(win, &editor.state, &e);
+                glib::Propagation::Stop
+            }
+        }
+    });
 }
 
 /// Saving on close failed: keep the window or close it, discarding the drawing.
