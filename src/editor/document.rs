@@ -38,8 +38,10 @@ pub struct Document {
     image: cairo::ImageSurface,
     history: Vec<Edit>,
     redo_stack: Vec<Edit>,
-    // The drawing changed since it was last saved to the file
-    dirty: bool,
+    // Counts the changes of the history
+    revision: u64,
+    // The revision the file holds; any other revision is an unsaved drawing
+    saved: u64,
     // The picture as the screen last showed it, see `paint_except`
     flat: RefCell<Option<Flat>>,
 }
@@ -56,7 +58,8 @@ impl Document {
             image,
             history: Vec::new(),
             redo_stack: Vec::new(),
-            dirty: false,
+            revision: 0,
+            saved: 0,
             flat: RefCell::new(None),
         }
     }
@@ -152,7 +155,7 @@ impl Document {
 
     /// The history changed: the file and the flattened picture are out of date.
     fn changed(&mut self) {
-        self.dirty = true;
+        self.revision += 1;
         self.flat.take();
     }
 
@@ -165,12 +168,23 @@ impl Document {
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.dirty
+        self.revision != self.saved
+    }
+
+    /// Names the drawing as it is now, for `mark_saved` once it is in the file.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// The file now holds the drawing as it was at `revision`. Changes made while the
+    /// file was being written stay unsaved.
+    pub fn mark_saved(&mut self, revision: u64) {
+        self.saved = revision;
     }
 
     /// Changes were saved or deliberately discarded.
     pub fn mark_clean(&mut self) {
-        self.dirty = false;
+        self.saved = self.revision;
     }
 
     /// Paints the cropped screenshot with annotations for the screen; (0, 0) is the crop
@@ -568,5 +582,22 @@ mod tests {
         let mut out = doc.render().unwrap();
         // Exclusive access fails on a surface shared with the kept picture
         assert!(out.data().is_ok());
+    }
+
+    #[test]
+    fn test_changes_made_during_a_save_stay_unsaved() {
+        let mut doc = Document::new(white(10, 10));
+        doc.add(rect(1.0));
+        // The save takes the picture, then the user draws on while the file is written
+        let written = doc.revision();
+        doc.add(rect(3.0));
+        doc.mark_saved(written);
+        assert!(doc.is_dirty());
+        // The next save catches up
+        doc.mark_saved(doc.revision());
+        assert!(!doc.is_dirty());
+        // Undo takes the drawing away from what the file holds
+        doc.undo();
+        assert!(doc.is_dirty());
     }
 }
