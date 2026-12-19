@@ -1,7 +1,9 @@
 //! Editor window: canvas, drawing gestures, `win.*` actions (tool, undo/redo/copy/save,
-//! send to Telegram), autosave on close, keeping the copied screenshot after it. Drawing state lives in `document`.
+//! send to Telegram), autosave on close, keeping the copied screenshot after it. The drawing
+//! lives in `document`, the tools and the gesture in progress in `state`.
 mod document;
 mod panels;
+mod state;
 mod style;
 
 use gdk4 as gdk;
@@ -15,17 +17,15 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::tools::brush::BrushTool;
-use crate::tools::rect::RectTool;
-use crate::tools::{Annotation, AnnotationItem, TextAnnotation};
+use crate::tools::{Annotation, AnnotationItem};
 use crate::utils;
 use document::Document;
 use panels::{build_bottom_bar, build_header_menu};
+use state::{ActiveTool, EditorState, Effect, Gesture, SELECTION_PAD_PX};
 use style::{rgba_from_arr, shared_css};
 
 // Extra window height for the headerbar + toolbar
 const WINDOW_HEIGHT_PADDING: i32 = 90;
-// Jitter tolerance of a finished brush stroke, screen pixels
-const SIMPLIFY_TOLERANCE_PX: f64 = 4.0;
 // Opacity of the outline that separates the image from the canvas
 const IMAGE_OUTLINE_ALPHA: f64 = 0.25;
 // How long the Copy button says "Copied"
@@ -35,99 +35,10 @@ const CROP_SHADE_ALPHA: f64 = 0.55;
 // Extra mouse buttons that browsers use for Back and Forward
 const MOUSE_BACK: u32 = 8;
 const MOUSE_FORWARD: u32 = 9;
-// Margin of the selection frame around a mark and reach of a press that grabs the
-// mark by its line, screen pixels
-const SELECTION_PAD_PX: f64 = 6.0;
-// A shorter drag of the live mark is the hand shaking during a click, not a move
-const MOVE_THRESHOLD_PX: f64 = 3.0;
 // Telegram Desktop's desktop file, the same for distro packages and Flatpak
 const TELEGRAM_DESKTOP_ID: &str = "org.telegram.desktop.desktop";
 // Its icon is a full-color app icon: at the usual 16 px it is hard to make out
 const TELEGRAM_ICON_SIZE: i32 = 22;
-
-#[derive(Clone, Copy, PartialEq)]
-enum ActiveTool {
-    Brush,
-    Rect,
-    Crop,
-    Text,
-}
-
-impl ActiveTool {
-    /// Target of the `win.tool` action: the tool buttons and shortcuts switch tools through it.
-    fn name(self) -> &'static str {
-        match self {
-            ActiveTool::Brush => "brush",
-            ActiveTool::Rect => "rect",
-            ActiveTool::Crop => "crop",
-            ActiveTool::Text => "text",
-        }
-    }
-
-    fn from_name(name: &str) -> Option<Self> {
-        [Self::Brush, Self::Rect, Self::Crop, Self::Text]
-            .into_iter()
-            .find(|tool| tool.name() == name)
-    }
-}
-
-struct EditorState {
-    doc: Document,
-    file_path: PathBuf,
-    active_tool: ActiveTool,
-    // The drawing tool to return to after a crop: cropping is a one-off step
-    last_drawing_tool: ActiveTool,
-    brush: BrushTool,
-    rect: RectTool,
-    // Text being typed: shown on the canvas, added to the document when typing ends
-    text_draft: Option<TextAnnotation>,
-    // The text being retyped (its id): the draft replaces it when typing ends
-    text_target: Option<usize>,
-    // The mark added last stays live: it can be moved, removed or retyped until
-    // another one is started
-    selected: Option<usize>,
-    // Drag of the live mark: press point and current point, image coordinates
-    moving: Option<((f64, f64), (f64, f64))>,
-    // Set zoom; None — the image fits the window
-    zoom: Option<f64>,
-    // The rect gesture is a Ctrl+drag over an area to zoom into, not a tool's
-    zoom_drag: bool,
-    // Pointer over the canvas as a point of the visible page: unlike canvas
-    // coordinates it stays put while a zoom moves the canvas under a still pointer
-    pointer: (f64, f64),
-}
-
-impl EditorState {
-    /// The point (image coordinates) lies on the image, not on the canvas around it.
-    fn image_contains(&self, x: f64, y: f64) -> bool {
-        self.doc.crop().contains(x, y)
-    }
-
-    /// A drawing gesture is in progress: the button is pressed on the canvas.
-    fn is_drawing(&self) -> bool {
-        self.brush.current_stroke().is_some() || self.rect.is_active() || self.moving.is_some()
-    }
-
-    /// The live mark as it looks now, the drag included; None once it was removed or undone.
-    fn live_mark(&self) -> Option<(usize, AnnotationItem)> {
-        let id = self.selected?;
-        let item = self.doc.annotation(id)?;
-        Some(match self.moving {
-            Some((from, to)) => (id, item.translated(to.0 - from.0, to.1 - from.1)),
-            None => (id, item.clone()),
-        })
-    }
-
-    /// A press at the point grabs the live mark: it lies on a movable mark
-    /// (`AnnotationItem::hits`, `AnnotationItem::movable`).
-    /// A crop starts anywhere — marks are often right where the crop begins.
-    fn grabs_live_mark(&self, x: f64, y: f64, pad: f64) -> bool {
-        self.active_tool != ActiveTool::Crop
-            && self
-                .live_mark()
-                .is_some_and(|(_, item)| item.movable() && item.hits(x, y, pad))
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EditorOptions {
@@ -164,21 +75,11 @@ pub fn open_editor(
     let cfg = utils::load_config();
     let border_color = rgba_from_arr(cfg.border_color);
 
-    let state = Rc::new(RefCell::new(EditorState {
-        doc: Document::new(surface),
-        file_path: path.clone(),
-        active_tool: ActiveTool::Brush,
-        last_drawing_tool: ActiveTool::Brush,
-        brush: BrushTool::new(rgba_from_arr(cfg.color), cfg.width),
-        rect: RectTool::new(),
-        text_draft: None,
-        text_target: None,
-        selected: None,
-        moving: None,
-        zoom: None,
-        zoom_drag: false,
-        pointer: (0.0, 0.0),
-    }));
+    let state = Rc::new(RefCell::new(EditorState::new(
+        Document::new(surface),
+        path.clone(),
+        BrushTool::new(rgba_from_arr(cfg.color), cfg.width),
+    )));
 
     let filename = utils::display_title(&path);
     let (window_w, window_h) =
@@ -309,6 +210,7 @@ pub fn open_editor(
         zoom_label: zoom_label.downgrade(),
         toasts: toasts.downgrade(),
         copy_btn: copy_btn.downgrade(),
+        text_entry: text_entry.downgrade(),
         text_popover: text_popover.downgrade(),
         scroller: scroller.downgrade(),
         copies: Rc::new(std::cell::Cell::new(0)),
@@ -356,7 +258,7 @@ pub fn open_editor(
             cr.clip();
 
             // A mark being moved or retyped is drawn below in its new form
-            let skip = state.text_target.or(state.moving.and(state.selected));
+            let skip = state.hidden_mark();
             if let Err(e) = state.doc.paint_except(cr, skip, scale * device_scale > 1.0) {
                 eprintln!("Failed to draw: {e}");
             }
@@ -367,17 +269,17 @@ pub fn open_editor(
             if let Some(stroke) = state.brush.current_stroke() {
                 stroke.draw(cr);
             }
-            if let Some(text) = &state.text_draft {
-                text.draw(cr);
+            if let Gesture::Typing { draft, .. } = &state.gesture {
+                draft.draw(cr);
             }
-            if let Some((_, item)) = state.live_mark().filter(|_| state.moving.is_some()) {
+            if let (Gesture::Moving { .. }, Some((_, item))) = (&state.gesture, state.live_mark()) {
                 item.draw(cr);
             }
             if let Some(rect) = state
                 .rect
                 .current_rect(state.brush.color(), state.brush.width())
             {
-                if state.zoom_drag {
+                if matches!(state.gesture, Gesture::ZoomArea) {
                     // The area may reach over the background around the image
                     cr.reset_clip();
                     draw_dashed_frame(cr, (rect.x, rect.y, rect.width, rect.height), scale);
@@ -410,7 +312,14 @@ pub fn open_editor(
             // The frame is not clipped to the image: a mark dragged off it stays
             // visible, so it can be dragged back or deleted. While retyping, the
             // popover marks the text
-            if let Some((_, item)) = state.live_mark().filter(|_| state.text_target.is_none()) {
+            let retyping = matches!(
+                state.gesture,
+                Gesture::Typing {
+                    target: Some(_),
+                    ..
+                }
+            );
+            if let Some((_, item)) = state.live_mark().filter(|_| !retyping) {
                 cr.translate(-crop.x as f64, -crop.y as f64);
                 cr.reset_clip();
                 draw_selection_frame(cr, &item, scale);
@@ -426,172 +335,40 @@ pub fn open_editor(
 
     {
         let editor = editor.clone();
-        let (text_entry, text_popover) = (text_entry.downgrade(), text_popover.downgrade());
         press_gesture.connect_pressed(move |g, n, x, y| {
             let Some(da) = editor.da.upgrade() else {
                 return;
             };
-            let mut st = editor.state.borrow_mut();
-            let (ix, iy) = screen_to_image(&st, &da, x, y);
-            // Ctrl+drag outlines an area to zoom into, whatever the tool
-            if g.current_event_state()
-                .contains(gdk::ModifierType::CONTROL_MASK)
-            {
-                st.zoom_drag = true;
-                st.rect.press(ix, iy);
-                return;
-            }
-            let pad = SELECTION_PAD_PX / view_transform(&st, &da).0;
-            // Inside the frame of the live mark a press moves it, a double click
-            // on text retypes it
-            if st.grabs_live_mark(ix, iy, pad) {
-                let retype = match st.live_mark() {
-                    Some((id, AnnotationItem::Text(text))) if n == 2 => Some((id, text)),
-                    _ => None,
-                };
-                let (Some((id, text)), Some(entry), Some(popover)) =
-                    (retype, text_entry.upgrade(), text_popover.upgrade())
-                else {
-                    st.moving = Some(((ix, iy), (ix, iy)));
-                    return;
-                };
-                let typed = text.text.clone();
-                st.text_draft = Some(text);
-                st.text_target = Some(id);
-                drop(st);
-                editor.sync();
-                entry.set_text(&typed);
-                popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-                popover.popup();
-                return;
-            }
-            // Starting anything else leaves the live mark where it is
-            st.selected = None;
-            // A press on the background around the image would add an invisible
-            // annotation and drop the redo history
-            if !st.image_contains(ix, iy) {
-                drop(st);
-                da.queue_draw();
-                return;
-            }
-            match st.active_tool {
-                ActiveTool::Brush => st.brush.press(ix, iy),
-                ActiveTool::Rect | ActiveTool::Crop => st.rect.press(ix, iy),
-                // The text starts where the button is released
-                ActiveTool::Text => {}
-            }
-            drop(st);
-            da.queue_draw();
+            // Ctrl+drag outlines an area to zoom into
+            let zoom_area = g
+                .current_event_state()
+                .contains(gdk::ModifierType::CONTROL_MASK);
+            let effect = {
+                let mut st = editor.state.borrow_mut();
+                let at = screen_to_image(&st, &da, x, y);
+                let scale = view_transform(&st, &da).0;
+                st.press(at, scale, zoom_area, n == 2)
+            };
+            editor.apply(effect, (x, y));
         });
     }
 
     {
         let editor = editor.clone();
-        let (text_entry, text_popover) = (text_entry.downgrade(), text_popover.downgrade());
         press_gesture.connect_released(move |g, _n, x, y| {
             let Some(da) = editor.da.upgrade() else {
                 return;
             };
-            let mut st = editor.state.borrow_mut();
-            // The release of a double click that opened retyping
-            if st.text_draft.is_some() {
-                return;
-            }
             let straight = g
                 .current_event_state()
                 .contains(gdk::ModifierType::SHIFT_MASK);
-            // Jitter is judged in screen pixels: what is invisible at this scale goes
-            let tolerance = SIMPLIFY_TOLERANCE_PX / view_transform(&st, &da).0;
-            // The release point ends the gesture: the last motion event may lag behind it
-            let (ix, iy) = screen_to_image(&st, &da, x, y);
-            if st.zoom_drag {
-                st.zoom_drag = false;
-                st.rect.motion(ix, iy);
-                // A Ctrl+click with a shaking hand is not an area to zoom into
+            let effect = {
+                let mut st = editor.state.borrow_mut();
+                let at = screen_to_image(&st, &da, x, y);
                 let scale = view_transform(&st, &da).0;
-                let area = st
-                    .rect
-                    .release_bounds()
-                    .filter(|&(_, _, w, h)| w.max(h) * scale >= MOVE_THRESHOLD_PX);
-                drop(st);
-                match area {
-                    Some(area) => editor.zoom_to_area(area),
-                    None => da.queue_draw(),
-                }
-                return;
-            }
-            if let Some((from, _)) = st.moving {
-                st.moving = Some((from, (ix, iy)));
-                // A click without a drag changes nothing
-                let scale = view_transform(&st, &da).0;
-                let dragged = (ix - from.0).hypot(iy - from.1) * scale >= MOVE_THRESHOLD_PX;
-                if let Some((id, moved)) = st.live_mark().filter(|_| dragged) {
-                    st.doc.change(id, Some(moved));
-                }
-                st.moving = None;
-                drop(st);
-                editor.sync();
-                return;
-            }
-            match st.active_tool {
-                ActiveTool::Brush => st.brush.motion(ix, iy, straight),
-                ActiveTool::Rect | ActiveTool::Crop => st.rect.motion(ix, iy),
-                ActiveTool::Text => {}
-            }
-            let (color, width) = (st.brush.color(), st.brush.width());
-            match st.active_tool {
-                ActiveTool::Brush => {
-                    if let Some(stroke) = st.brush.release(tolerance) {
-                        st.selected = Some(st.doc.add(AnnotationItem::Stroke(stroke)));
-                    }
-                }
-                ActiveTool::Rect => {
-                    if let Some(rect) = st.rect.release(color, width) {
-                        st.selected = Some(st.doc.add(AnnotationItem::Rect(rect)));
-                    }
-                }
-                ActiveTool::Crop => {
-                    let cropped = st
-                        .rect
-                        .release_bounds()
-                        .is_some_and(|(x, y, w, h)| st.doc.crop_to(x, y, w, h));
-                    if cropped {
-                        let tool = st.last_drawing_tool.name();
-                        drop(st);
-                        // The canvas resizes with the image — its scale changes too
-                        editor.sync();
-                        da.activate_action("win.tool", Some(&tool.to_variant()))
-                            .ok();
-                        return;
-                    }
-                }
-                ActiveTool::Text => {
-                    let (Some(entry), Some(popover)) =
-                        (text_entry.upgrade(), text_popover.upgrade())
-                    else {
-                        return;
-                    };
-                    if !st.image_contains(ix, iy) {
-                        return;
-                    }
-                    st.text_draft = Some(TextAnnotation {
-                        x: ix,
-                        y: iy,
-                        text: String::new(),
-                        color,
-                        size: TextAnnotation::size_for_width(width),
-                    });
-                    drop(st);
-                    // Delete goes to the entry while typing
-                    editor.sync();
-                    entry.set_text("");
-                    popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-                    popover.popup();
-                    return;
-                }
-            }
-            drop(st);
-            editor.sync();
+                st.release(at, scale, straight)
+            };
+            editor.apply(effect, (x, y));
         });
     }
 
@@ -599,9 +376,7 @@ pub fn open_editor(
     {
         let (state, da) = (state.clone(), drawing_area.downgrade());
         text_entry.connect_changed(move |entry| {
-            if let Some(draft) = state.borrow_mut().text_draft.as_mut() {
-                draft.text = entry.text().to_string();
-            }
+            state.borrow_mut().set_typed_text(&entry.text());
             if let Some(da) = da.upgrade() {
                 da.queue_draw();
             }
@@ -620,43 +395,16 @@ pub fn open_editor(
     {
         let editor = editor.clone();
         text_popover.connect_closed(move |_| {
-            let mut st = editor.state.borrow_mut();
-            let draft = st.text_draft.take();
-            let typed = draft
-                .filter(|d| !d.text.trim().is_empty())
-                .map(AnnotationItem::Text);
-            match (st.text_target.take(), typed) {
-                // Retyped: emptied text goes away, unchanged text is not a new step
-                (Some(id), typed) => {
-                    let unchanged = matches!(
-                        (st.doc.annotation(id), &typed),
-                        (Some(AnnotationItem::Text(old)), Some(AnnotationItem::Text(new)))
-                            if old.text == new.text
-                    );
-                    if !unchanged {
-                        st.doc.change(id, typed);
-                    }
-                }
-                (None, Some(typed)) => st.selected = Some(st.doc.add(typed)),
-                (None, None) => {}
-            }
-            drop(st);
+            editor.state.borrow_mut().commit_text();
             editor.sync();
         });
     }
 
-    // Forget a cancelled gesture (e.g. claimed by the system), otherwise
-    // the unfinished stroke would stay on screen but never reach the file
     {
         let state = state.clone();
         let da = drawing_area.downgrade();
         press_gesture.connect_cancel(move |_g, _seq| {
-            let mut st = state.borrow_mut();
-            st.brush.cancel();
-            st.rect.cancel();
-            st.zoom_drag = false;
-            st.moving = None;
-            drop(st);
+            state.borrow_mut().cancel();
             if let Some(da) = da.upgrade() {
                 da.queue_draw();
             }
@@ -669,45 +417,22 @@ pub fn open_editor(
         let da = drawing_area.downgrade();
         motion.connect_motion(move |ctrl, x, y| {
             let Some(da) = da.upgrade() else { return };
-            state.borrow_mut().pointer = canvas_to_page(&da, x, y);
-            let (ix, iy) = screen_to_image(&state.borrow(), &da, x, y);
-            // Crosshair where a press starts drawing, the usual arrow on the background
-            let st = state.borrow();
-            let pad = SELECTION_PAD_PX / view_transform(&st, &da).0;
-            let cursor = if st.moving.is_some() || st.grabs_live_mark(ix, iy, pad) {
-                Some("move")
-            } else {
-                st.image_contains(ix, iy).then_some(match st.active_tool {
-                    ActiveTool::Text => "text",
-                    _ => "crosshair",
-                })
-            };
-            drop(st);
-            if da.cursor().and_then(|c| c.name()).as_deref() != cursor {
-                da.set_cursor_from_name(cursor);
-            }
-            // Nothing to move without a pressed button — and nothing to redraw
-            if !state.borrow().is_drawing() {
-                return;
-            }
             // Shift draws a straight line from the press point
             let straight = ctrl
                 .current_event_state()
                 .contains(gdk::ModifierType::SHIFT_MASK);
             let mut st = state.borrow_mut();
-            if st.zoom_drag {
-                st.rect.motion(ix, iy);
-            } else if let Some((from, _)) = st.moving {
-                st.moving = Some((from, (ix, iy)));
-            } else {
-                match st.active_tool {
-                    ActiveTool::Brush => st.brush.motion(ix, iy, straight),
-                    ActiveTool::Rect | ActiveTool::Crop => st.rect.motion(ix, iy),
-                    ActiveTool::Text => {}
-                }
-            }
+            st.pointer = canvas_to_page(&da, x, y);
+            let at = screen_to_image(&st, &da, x, y);
+            let cursor = st.cursor(at, view_transform(&st, &da).0);
+            let redraw = st.drag(at, straight);
             drop(st);
-            da.queue_draw();
+            if da.cursor().and_then(|c| c.name()).as_deref() != cursor {
+                da.set_cursor_from_name(cursor);
+            }
+            if redraw {
+                da.queue_draw();
+            }
         });
     }
 
@@ -765,16 +490,9 @@ pub fn open_editor(
             else {
                 return;
             };
-            let mut st = state.borrow_mut();
-            // Switching mid-gesture would leave its points to another tool
-            if st.is_drawing() {
-                return;
+            if state.borrow_mut().set_tool(next) {
+                action.set_state(&next.name().to_variant());
             }
-            if next != ActiveTool::Crop {
-                st.last_drawing_tool = next;
-            }
-            st.active_tool = next;
-            action.set_state(&next.name().to_variant());
         });
     }
     window.add_action(&tool);
@@ -968,6 +686,7 @@ struct Editor {
     zoom_label: glib::WeakRef<gtk::Label>,
     toasts: glib::WeakRef<libadwaita::ToastOverlay>,
     copy_btn: glib::WeakRef<gtk::Button>,
+    text_entry: glib::WeakRef<gtk::Entry>,
     text_popover: glib::WeakRef<gtk::Popover>,
     scroller: glib::WeakRef<gtk::ScrolledWindow>,
     // Successful copies so far: only the latest one's timer restores the label
@@ -1014,9 +733,7 @@ impl Editor {
                 if st.is_drawing() {
                     return;
                 }
-                if let Some(id) = st.selected.take() {
-                    st.doc.change(id, None);
-                }
+                st.delete_selected();
             }
             Action::Save => match self.save() {
                 Ok(()) => self.toast("Saved"),
@@ -1029,6 +746,41 @@ impl Editor {
             }
         }
         self.sync();
+    }
+
+    /// Does what a pointer event asks of the window. `(x, y)` — the event's point
+    /// on the canvas, where the text entry opens.
+    fn apply(&self, effect: Effect, (x, y): (f64, f64)) {
+        match effect {
+            Effect::None => {}
+            Effect::Redraw => {
+                if let Some(da) = self.da.upgrade() {
+                    da.queue_draw();
+                }
+            }
+            Effect::Sync => self.sync(),
+            Effect::ZoomTo(area) => self.zoom_to_area(area),
+            Effect::Cropped(tool) => {
+                // The canvas resizes with the image — its scale changes too
+                self.sync();
+                if let Some(da) = self.da.upgrade() {
+                    da.activate_action("win.tool", Some(&tool.name().to_variant()))
+                        .ok();
+                }
+            }
+            Effect::EditText(text) => {
+                // Delete goes to the entry while typing
+                self.sync();
+                let (Some(entry), Some(popover)) =
+                    (self.text_entry.upgrade(), self.text_popover.upgrade())
+                else {
+                    return;
+                };
+                entry.set_text(&text);
+                popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+                popover.popup();
+            }
+        }
     }
 
     /// Copies the screenshot with the drawing; false if it couldn't, with a toast.
@@ -1111,12 +863,10 @@ impl Editor {
         let zoomed = |size: i32| st.zoom.map_or(0, |z| (size as f64 * z).ceil() as i32);
         da.set_content_width(zoomed(crop.width));
         da.set_content_height(zoomed(crop.height));
-        // Delete belongs to the entry while text is typed
-        let can_delete = st.text_draft.is_none() && st.live_mark().is_some();
         for (name, enabled) in [
             ("undo", st.doc.can_undo()),
             ("redo", st.doc.can_redo()),
-            ("delete", can_delete),
+            ("delete", st.can_delete()),
         ] {
             if let Some(action) = window
                 .lookup_action(name)
