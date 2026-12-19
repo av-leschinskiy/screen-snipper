@@ -16,9 +16,11 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use crate::config::Config;
+use crate::geometry::{Point, Rect};
 use crate::tools::brush::BrushTool;
 use crate::tools::{Annotation, AnnotationItem};
-use crate::utils;
+use crate::{files, paths, view};
 use document::Document;
 use panels::{build_bottom_bar, build_header_menu};
 use state::{ActiveTool, EditorState, Effect, Gesture, SELECTION_PAD_PX};
@@ -71,14 +73,14 @@ pub fn open_editor(
         })?;
     let (img_w, img_h) = (surface.width(), surface.height());
 
-    let cfg = utils::load_config();
+    let cfg = Config::load();
     let state = Rc::new(RefCell::new(EditorState::new(
         Document::new(surface),
         path.clone(),
         BrushTool::new(rgba_from_arr(cfg.color), cfg.width),
     )));
 
-    let filename = utils::display_title(&path);
+    let filename = paths::display_title(&path);
     let window = build_window(app, &filename, (img_w, img_h));
     // The border color is a shared setting, so one provider serves every window of the process
     let border_css = shared_css(&rgba_from_arr(cfg.border_color));
@@ -190,13 +192,13 @@ fn build_window(
     image_size: (i32, i32),
 ) -> libadwaita::ApplicationWindow {
     let (width, height) =
-        utils::initial_window_size(image_size, WINDOW_HEIGHT_PADDING, smallest_monitor());
+        view::initial_window_size(image_size, WINDOW_HEIGHT_PADDING, smallest_monitor());
     let window = libadwaita::ApplicationWindow::builder()
         .application(app)
         .title(title)
         .default_width(width)
         .default_height(height)
-        .icon_name(utils::APP_ID)
+        .icon_name(crate::APP_ID)
         .build();
     window.add_css_class("screen-snipper-bordered");
     window
@@ -298,14 +300,14 @@ fn connect_canvas(editor: &Editor, drawing_area: &gtk::DrawingArea) {
 /// The canvas: background, the screenshot with its marks, the gesture in progress,
 /// the frame of the live mark.
 fn draw_canvas(cr: &cairo::Context, state: &EditorState, da: &gtk::DrawingArea) {
-    let (r, g, b) = utils::CANVAS_BG;
+    let (r, g, b) = view::CANVAS_BG;
     cr.set_source_rgb(r, g, b);
     let _ = cr.paint();
 
     let crop = state.doc.crop();
     let (img_w, img_h) = (crop.width as f64, crop.height as f64);
     // The same transform as the input uses: the zoom or fitting the window
-    let (scale, offset_x, offset_y) = view_transform(state, da);
+    let view::View { scale, offset, .. } = view_transform(state, da);
     // The monitor scale applies after drawing: on a 2x screen 100% is
     // already an enlargement
     let device_scale = da
@@ -314,7 +316,7 @@ fn draw_canvas(cr: &cairo::Context, state: &EditorState, da: &gtk::DrawingArea) 
         .map_or(1.0, |surface| surface.scale());
 
     cr.save().ok();
-    cr.translate(offset_x, offset_y);
+    cr.translate(offset.0, offset.1);
     cr.scale(scale, scale);
     // Drawing past the image edge won't reach the file — don't show it on screen either
     cr.rectangle(0.0, 0.0, img_w, img_h);
@@ -378,7 +380,7 @@ fn draw_gesture(cr: &cairo::Context, state: &EditorState, scale: f64) {
         if matches!(state.gesture, Gesture::ZoomArea) {
             // The area may reach over the background around the image
             cr.reset_clip();
-            draw_dashed_frame(cr, (rect.x, rect.y, rect.width, rect.height), scale);
+            draw_dashed_frame(cr, rect.outline(), scale);
         } else if state.active_tool == ActiveTool::Crop {
             // Shade what will be cut off, outline what stays
             cr.set_fill_rule(cairo::FillRule::EvenOdd);
@@ -421,7 +423,7 @@ fn connect_pointer(editor: &Editor, drawing_area: &gtk::DrawingArea) {
             let effect = {
                 let mut st = editor.state.borrow_mut();
                 let at = screen_to_image(&st, &da, x, y);
-                let scale = view_transform(&st, &da).0;
+                let scale = view_transform(&st, &da).scale;
                 st.press(at, scale, zoom_area, n == 2)
             };
             editor.apply(effect, (x, y));
@@ -440,7 +442,7 @@ fn connect_pointer(editor: &Editor, drawing_area: &gtk::DrawingArea) {
             let effect = {
                 let mut st = editor.state.borrow_mut();
                 let at = screen_to_image(&st, &da, x, y);
-                let scale = view_transform(&st, &da).0;
+                let scale = view_transform(&st, &da).scale;
                 st.release(at, scale, straight)
             };
             editor.apply(effect, (x, y));
@@ -471,7 +473,7 @@ fn connect_pointer(editor: &Editor, drawing_area: &gtk::DrawingArea) {
             let mut st = editor.state.borrow_mut();
             st.pointer = canvas_to_page(&da, x, y);
             let at = screen_to_image(&st, &da, x, y);
-            let cursor = st.cursor(at, view_transform(&st, &da).0);
+            let cursor = st.cursor(at, view_transform(&st, &da).scale);
             let redraw = st.drag(at, straight);
             drop(st);
             if da.cursor().and_then(|c| c.name()).as_deref() != cursor {
@@ -497,7 +499,7 @@ fn connect_pointer(editor: &Editor, drawing_area: &gtk::DrawingArea) {
             {
                 return glib::Propagation::Proceed;
             }
-            let zoom = utils::next_zoom(editor.scale(), dy < 0.0);
+            let zoom = view::next_zoom(editor.scale(), dy < 0.0);
             let pointer = editor.state.borrow().pointer;
             editor.zoom_at(zoom, pointer);
             glib::Propagation::Stop
@@ -781,7 +783,7 @@ impl Editor {
             }
             Action::ZoomIn | Action::ZoomOut => {
                 // set_zoom brings the window in line itself
-                let zoom = utils::next_zoom(self.scale(), matches!(action, Action::ZoomIn));
+                let zoom = view::next_zoom(self.scale(), matches!(action, Action::ZoomIn));
                 self.set_zoom(Some(zoom), None);
                 return;
             }
@@ -807,7 +809,7 @@ impl Editor {
 
     /// Does what a pointer event asks of the window. `(x, y)` — the event's point
     /// on the canvas, where the text entry opens.
-    fn apply(&self, effect: Effect, (x, y): (f64, f64)) {
+    fn apply(&self, effect: Effect, (x, y): Point) {
         match effect {
             Effect::None => {}
             Effect::Redraw => {
@@ -873,7 +875,7 @@ impl Editor {
             return Err("release the mouse button first".to_string());
         }
         let surface = st.doc.render().map_err(|e| e.to_string())?;
-        utils::save_png(&surface, &st.file_path).map_err(|e| e.to_string())?;
+        files::save_png(&surface, &st.file_path).map_err(|e| e.to_string())?;
         st.doc.mark_clean();
         Ok(())
     }
@@ -953,11 +955,11 @@ impl Editor {
     fn scale(&self) -> f64 {
         self.da
             .upgrade()
-            .map_or(1.0, |da| view_transform(&self.state.borrow(), &da).0)
+            .map_or(1.0, |da| view_transform(&self.state.borrow(), &da).scale)
     }
 
     /// Zooms so that the area (image coordinates) fills the window, centered.
-    fn zoom_to_area(&self, (x, y, w, h): (f64, f64, f64, f64)) {
+    fn zoom_to_area(&self, area: Rect) {
         let Some(scroller) = self.scroller.upgrade() else {
             return;
         };
@@ -965,30 +967,39 @@ impl Editor {
             scroller.hadjustment().page_size(),
             scroller.vadjustment().page_size(),
         );
-        let zoom = utils::zoom_for_area(w, h, page_w, page_h);
-        let middle = (page_w / 2.0, page_h / 2.0);
-        self.set_zoom(Some(zoom), Some(((x + w / 2.0, y + h / 2.0), middle)));
+        let zoom = view::zoom_for_area(area.w, area.h, page_w, page_h);
+        let anchor = Anchor {
+            image: area.center(),
+            page: (page_w / 2.0, page_h / 2.0),
+        };
+        self.set_zoom(Some(zoom), Some(anchor));
     }
 
     /// Zooms keeping the image point under a point of the visible page where it is.
-    fn zoom_at(&self, zoom: f64, (x, y): (f64, f64)) {
+    fn zoom_at(&self, zoom: f64, (x, y): Point) {
         let (Some(da), Some(scroller)) = (self.da.upgrade(), self.scroller.upgrade()) else {
             return;
         };
         let (hadj, vadj) = (scroller.hadjustment(), scroller.vadjustment());
-        let point = screen_to_image(
+        let image = screen_to_image(
             &self.state.borrow(),
             &da,
             x + hadj.value(),
             y + vadj.value(),
         );
-        self.set_zoom(Some(zoom), Some((point, (x, y))));
+        self.set_zoom(
+            Some(zoom),
+            Some(Anchor {
+                image,
+                page: (x, y),
+            }),
+        );
     }
 
-    /// Sets the zoom (None — fit the window) and puts an image point at a point of
-    /// the visible page: `focus` = (image point, page point). By default the image
-    /// point now in the middle of the window stays there.
-    fn set_zoom(&self, zoom: Option<f64>, focus: Option<((f64, f64), (f64, f64))>) {
+    /// Sets the zoom (None — fit the window) and puts the anchor's image point at its
+    /// point of the visible page. By default the image point now in the middle of the
+    /// window stays there.
+    fn set_zoom(&self, zoom: Option<f64>, anchor: Option<Anchor>) {
         // The text popover points at the canvas spot of the old zoom
         self.finish_text();
         let (Some(window), Some(da), Some(scroller)) = (
@@ -1005,10 +1016,16 @@ impl Editor {
         }
         let (hadj, vadj) = (scroller.hadjustment(), scroller.vadjustment());
         let (page_w, page_h) = (hadj.page_size(), vadj.page_size());
-        let ((cx, cy), (px, py)) = focus.unwrap_or_else(|| {
+        let Anchor {
+            image: (cx, cy),
+            page: (px, py),
+        } = anchor.unwrap_or_else(|| {
             let middle = (page_w / 2.0, page_h / 2.0);
-            let point = screen_to_image(&st, &da, hadj.value() + middle.0, vadj.value() + middle.1);
-            (point, middle)
+            let image = screen_to_image(&st, &da, hadj.value() + middle.0, vadj.value() + middle.1);
+            Anchor {
+                image,
+                page: middle,
+            }
         });
         let crop = st.doc.crop();
         st.zoom = zoom;
@@ -1024,7 +1041,7 @@ impl Editor {
             for (adj, position, size, on_page) in axes {
                 let page = adj.page_size();
                 let (canvas, value) =
-                    utils::scroll_for_anchor(position, zoom, size as f64, page, on_page);
+                    view::scroll_for_anchor(position, zoom, size as f64, page, on_page);
                 adj.configure(value, 0.0, canvas, page * 0.1, page * 0.9, page);
             }
         }
@@ -1063,17 +1080,16 @@ impl Editor {
 
 /// Dashed frame around the live mark: shows which mark a drag would move.
 fn draw_selection_frame(cr: &cairo::Context, item: &AnnotationItem, scale: f64) {
-    let (x, y, w, h) = item.bounds();
-    let pad = SELECTION_PAD_PX / scale;
-    draw_dashed_frame(cr, (x - pad, y - pad, w + 2.0 * pad, h + 2.0 * pad), scale);
+    let frame = item.bounds().expanded(SELECTION_PAD_PX / scale);
+    draw_dashed_frame(cr, frame, scale);
 }
 
-/// A 1px dashed rectangle (x, y, w, h) at any scale. Light and dark dashes
-/// alternate so the frame shows on any screenshot.
-fn draw_dashed_frame(cr: &cairo::Context, (x, y, w, h): (f64, f64, f64, f64), scale: f64) {
+/// A 1px dashed rectangle at any scale. Light and dark dashes alternate so the
+/// frame shows on any screenshot.
+fn draw_dashed_frame(cr: &cairo::Context, frame: Rect, scale: f64) {
     let px = 1.0 / scale;
     cr.save().ok();
-    cr.rectangle(x, y, w, h);
+    cr.rectangle(frame.x, frame.y, frame.w, frame.h);
     cr.set_line_width(px);
     for (shade, offset) in [(0.0, 0.0), (1.0, 4.0)] {
         cr.set_source_rgb(shade, shade, shade);
@@ -1084,36 +1100,39 @@ fn draw_dashed_frame(cr: &cairo::Context, (x, y, w, h): (f64, f64, f64, f64), sc
     cr.restore().ok();
 }
 
-/// Scale and offset of the image on the canvas: the set zoom or fitting the window.
-/// Counted from the visible page, not the canvas allocation: right after a zoom
-/// change the canvas still has its old size until the next layout.
-fn view_transform(state: &EditorState, da: &gtk::DrawingArea) -> (f64, f64, f64) {
+/// An image point and the point of the visible page where a zoom puts it.
+struct Anchor {
+    image: Point,
+    page: Point,
+}
+
+/// Placement of the image (in the coordinates of the original) on the canvas: the
+/// set zoom or fitting the window. Counted from the visible page, not the canvas
+/// allocation: right after a zoom change the canvas still has its old size until
+/// the next layout.
+fn view_transform(state: &EditorState, da: &gtk::DrawingArea) -> view::View {
     let crop = state.doc.crop();
     let (w, h) = (crop.width as f64, crop.height as f64);
     // The canvas sits in a viewport the size of the visible page
     let page = da.parent().unwrap_or_else(|| da.clone().upcast());
     let (page_w, page_h) = (page.width() as f64, page.height() as f64);
-    match state.zoom {
-        Some(zoom) => utils::zoom_transform(w, h, zoom, page_w, page_h),
-        None => utils::fit_transform(w, h, page_w, page_h),
-    }
+    let placed = match state.zoom {
+        Some(zoom) => view::zoom_transform(w, h, zoom, page_w, page_h),
+        None => view::fit_transform(w, h, page_w, page_h),
+    };
+    placed.with_origin((crop.x as f64, crop.y as f64))
 }
 
 /// Canvas point → point of the visible page.
-fn canvas_to_page(da: &gtk::DrawingArea, x: f64, y: f64) -> (f64, f64) {
+fn canvas_to_page(da: &gtk::DrawingArea, x: f64, y: f64) -> Point {
     da.parent()
         .and_then(|page| da.compute_point(&page, &gtk::graphene::Point::new(x as f32, y as f32)))
         .map_or((x, y), |p| (p.x() as f64, p.y() as f64))
 }
 
 /// Canvas point → coordinates of the original image (annotations live in them).
-fn screen_to_image(state: &EditorState, da: &gtk::DrawingArea, x: f64, y: f64) -> (f64, f64) {
-    let (scale, offset_x, offset_y) = view_transform(state, da);
-    let crop = state.doc.crop();
-    (
-        (x - offset_x) / scale + crop.x as f64,
-        (y - offset_y) / scale + crop.y as f64,
-    )
+fn screen_to_image(state: &EditorState, da: &gtk::DrawingArea, x: f64, y: f64) -> Point {
+    view_transform(state, da).to_content((x, y))
 }
 
 /// Copies surface pixels into a texture without PNG encoding. Cairo ARGB32

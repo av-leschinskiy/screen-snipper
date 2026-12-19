@@ -10,7 +10,7 @@ use super::style::{
     COLOR_PALETTE, COLOR_POPOVER_BTN_SIZE,
 };
 use super::{ActiveTool, EditorState};
-use crate::utils;
+use crate::config::Config;
 
 // Diameter of the current color swatch
 const COLOR_SWATCH_SIZE: i32 = 16;
@@ -143,7 +143,7 @@ pub(super) fn build_header_menu(
             let dialog = gtk::ColorDialog::new();
             dialog.set_title("Window Border Color");
             dialog.set_with_alpha(false);
-            let c = utils::load_config().border_color;
+            let c = Config::load().border_color;
             let initial = rgba_from_arr(c);
             let border_css = border_css.clone();
             dialog.choose_rgba(

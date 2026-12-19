@@ -2,11 +2,12 @@
 use gdk4 as gdk;
 
 use super::RectAnnotation;
+use crate::geometry::{Point, Rect};
 
 /// Rectangle tool state.
 pub struct RectTool {
-    start: Option<(f64, f64)>,
-    current: Option<(f64, f64)>,
+    start: Option<Point>,
+    current: Option<Point>,
 }
 
 const MIN_RECT_SIZE: f64 = 2.0;
@@ -36,58 +37,33 @@ impl RectTool {
         self.current = None;
     }
 
-    /// Normalizes coordinates: start/end → (x, y, w, h) with positive sizes.
-    fn normalize(start: (f64, f64), end: (f64, f64)) -> (f64, f64, f64, f64) {
-        let (x, w) = if end.0 >= start.0 {
-            (start.0, end.0 - start.0)
-        } else {
-            (end.0, start.0 - end.0)
-        };
-        let (y, h) = if end.1 >= start.1 {
-            (start.1, end.1 - start.1)
-        } else {
-            (end.1, start.1 - end.1)
-        };
-        (x, y, w, h)
-    }
-
-    /// Ends the gesture: the dragged area as (x, y, w, h).
-    pub fn release_bounds(&mut self) -> Option<(f64, f64, f64, f64)> {
-        let start = self.start.take()?;
-        let end = self.current.take()?;
-        let (x, y, w, h) = Self::normalize(start, end);
+    /// Ends the gesture: the dragged area.
+    pub fn release_bounds(&mut self) -> Option<Rect> {
+        let area = Rect::from_corners(self.start.take()?, self.current.take()?);
         // Ignore degenerate rectangles (a click without a drag, a flat line)
-        if w < MIN_RECT_SIZE || h < MIN_RECT_SIZE {
-            return None;
-        }
-        Some((x, y, w, h))
+        (area.w >= MIN_RECT_SIZE && area.h >= MIN_RECT_SIZE).then_some(area)
     }
 
     pub fn release(&mut self, color: gdk::RGBA, line_width: f64) -> Option<RectAnnotation> {
-        let (x, y, w, h) = self.release_bounds()?;
-        Some(RectAnnotation {
-            x,
-            y,
-            width: w,
-            height: h,
-            color,
-            line_width,
-        })
+        let area = self.release_bounds()?;
+        Some(outlined(area, color, line_width))
     }
 
     /// Preview of the current rectangle while dragging.
     pub fn current_rect(&self, color: gdk::RGBA, line_width: f64) -> Option<RectAnnotation> {
-        let start = self.start?;
-        let end = self.current?;
-        let (x, y, w, h) = Self::normalize(start, end);
-        Some(RectAnnotation {
-            x,
-            y,
-            width: w,
-            height: h,
-            color,
-            line_width,
-        })
+        let area = Rect::from_corners(self.start?, self.current?);
+        Some(outlined(area, color, line_width))
+    }
+}
+
+fn outlined(area: Rect, color: gdk::RGBA, line_width: f64) -> RectAnnotation {
+    RectAnnotation {
+        x: area.x,
+        y: area.y,
+        width: area.w,
+        height: area.h,
+        color,
+        line_width,
     }
 }
 

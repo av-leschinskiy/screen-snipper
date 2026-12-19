@@ -1,7 +1,7 @@
 //! Stroke geometry: dropping jitter points, turning a polyline into a smooth curve
 //! and back, distance to a line.
 
-pub type Point = (f64, f64);
+use crate::geometry::Point;
 
 // Points per Bézier segment when a smooth curve is turned back into a polyline
 const FLATTEN_STEPS: usize = 8;

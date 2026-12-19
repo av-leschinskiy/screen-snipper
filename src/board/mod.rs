@@ -13,7 +13,7 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use crate::editor::{self, EditorOptions};
-use crate::utils;
+use crate::{files, paths};
 use canvas::Canvas;
 
 const DEFAULT_WIDTH: i32 = 1400;
@@ -55,7 +55,7 @@ fn build_window(app: &libadwaita::Application) -> Rc<Canvas> {
         .title("Board")
         .default_width(DEFAULT_WIDTH)
         .default_height(DEFAULT_HEIGHT)
-        .icon_name(utils::APP_ID)
+        .icon_name(crate::APP_ID)
         .build();
 
     let toasts = libadwaita::ToastOverlay::new();
@@ -188,8 +188,8 @@ fn fix(
         .render()
         .map_err(|e| e.to_string())
         .and_then(|surface| {
-            let path = utils::new_screenshot_path().map_err(|e| e.to_string())?;
-            utils::save_png(&surface, &path).map_err(|e| e.to_string())?;
+            let path = paths::new_screenshot_path().map_err(|e| e.to_string())?;
+            files::save_png(&surface, &path).map_err(|e| e.to_string())?;
             Ok(path)
         });
     match saved {

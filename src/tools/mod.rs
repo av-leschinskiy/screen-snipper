@@ -7,6 +7,8 @@ use gdk4 as gdk;
 use pangocairo::pango;
 use pangocairo::prelude::*;
 
+use crate::geometry::{Point, Rect};
+
 /// A single annotation (finished stroke, shape, etc.)
 pub trait Annotation {
     fn draw(&self, cr: &cairo::Context);
@@ -16,7 +18,7 @@ pub trait Annotation {
 /// smooth curve through them.
 #[derive(Clone, Debug)]
 pub struct Stroke {
-    pub points: Vec<(f64, f64)>,
+    pub points: Vec<Point>,
     pub color: gdk::RGBA,
     pub width: f64,
     pub smooth: bool,
@@ -44,7 +46,7 @@ impl Stroke {
     }
 
     /// The line as drawn: the smooth curve once finished, the raw polyline before.
-    fn drawn_points(&self) -> Vec<(f64, f64)> {
+    fn drawn_points(&self) -> Vec<Point> {
         if self.smooth && self.points.len() > 2 {
             path::flatten(&self.points)
         } else {
@@ -94,6 +96,18 @@ pub struct RectAnnotation {
     pub height: f64,
     pub color: gdk::RGBA,
     pub line_width: f64,
+}
+
+impl RectAnnotation {
+    /// The rectangle along the middle of its line.
+    pub fn outline(&self) -> Rect {
+        Rect {
+            x: self.x,
+            y: self.y,
+            w: self.width,
+            h: self.height,
+        }
+    }
 }
 
 impl Annotation for RectAnnotation {
@@ -188,8 +202,8 @@ pub enum AnnotationItem {
 }
 
 impl AnnotationItem {
-    /// Area the annotation covers (x, y, w, h), line width included.
-    pub fn bounds(&self) -> (f64, f64, f64, f64) {
+    /// Area the annotation covers, line width included.
+    pub fn bounds(&self) -> Rect {
         match self {
             AnnotationItem::Stroke(s) => {
                 let (mut x0, mut y0) = (f64::INFINITY, f64::INFINITY);
@@ -198,28 +212,25 @@ impl AnnotationItem {
                     (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
                 }
                 let half = s.width / 2.0;
-                (x0 - half, y0 - half, x1 - x0 + s.width, y1 - y0 + s.width)
+                Rect {
+                    x: x0 - half,
+                    y: y0 - half,
+                    w: x1 - x0 + s.width,
+                    h: y1 - y0 + s.width,
+                }
             }
-            AnnotationItem::Rect(r) => {
-                let half = r.line_width / 2.0;
-                (
-                    r.x - half,
-                    r.y - half,
-                    r.width + r.line_width,
-                    r.height + r.line_width,
-                )
-            }
+            AnnotationItem::Rect(r) => r.outline().expanded(r.line_width / 2.0),
             AnnotationItem::Text(t) => {
                 let context = pangocairo::FontMap::default().create_context();
                 let (layout, top) = t.layout(pango::Layout::new(&context));
                 let (_, logical) = layout.pixel_extents();
                 let half = t.halo_width() / 2.0;
-                (
-                    t.x - half,
-                    top - half,
-                    logical.width() as f64 + 2.0 * half,
-                    logical.height() as f64 + 2.0 * half,
-                )
+                Rect {
+                    x: t.x - half,
+                    y: top - half,
+                    w: logical.width() as f64 + 2.0 * half,
+                    h: logical.height() as f64 + 2.0 * half,
+                }
             }
         }
     }
@@ -228,25 +239,19 @@ impl AnnotationItem {
     /// stroke is grabbed by its line, so a new mark can start inside it. Text — anywhere
     /// in its box.
     pub fn hits(&self, x: f64, y: f64, pad: f64) -> bool {
-        let in_box = |(bx, by, bw, bh): (f64, f64, f64, f64), pad: f64| {
-            (bx - pad..=bx + bw + pad).contains(&x) && (by - pad..=by + bh + pad).contains(&y)
-        };
+        // Unlike `Rect::contains`, the far edges count: a line is grabbed from both sides
+        let within = |b: Rect| (b.x..=b.right()).contains(&x) && (b.y..=b.bottom()).contains(&y);
         match self {
             AnnotationItem::Stroke(s) => {
                 path::distance_to_polyline((x, y), &s.drawn_points()) <= s.width / 2.0 + pad
             }
             AnnotationItem::Rect(r) => {
                 let reach = r.line_width / 2.0 + pad;
-                let outline = (r.x, r.y, r.width, r.height);
-                let inner = (
-                    r.x + reach,
-                    r.y + reach,
-                    r.width - 2.0 * reach,
-                    r.height - 2.0 * reach,
-                );
-                in_box(outline, reach) && !(inner.2 > 0.0 && inner.3 > 0.0 && in_box(inner, 0.0))
+                let inner = r.outline().expanded(-reach);
+                within(r.outline().expanded(reach))
+                    && !(inner.w > 0.0 && inner.h > 0.0 && within(inner))
             }
-            AnnotationItem::Text(_) => in_box(self.bounds(), pad),
+            AnnotationItem::Text(_) => within(self.bounds().expanded(pad)),
         }
     }
 
@@ -343,13 +348,26 @@ mod tests {
             color: red,
             line_width: 4.0,
         });
-        assert_eq!(rect.bounds(), (8.0, 18.0, 34.0, 44.0));
+        assert_eq!(
+            rect.bounds(),
+            Rect {
+                x: 8.0,
+                y: 18.0,
+                w: 34.0,
+                h: 44.0
+            }
+        );
         let mut stroke = Stroke::new(red, 2.0);
         stroke.add_point(5.0, 9.0);
         stroke.add_point(1.0, 3.0);
         assert_eq!(
             AnnotationItem::Stroke(stroke).bounds(),
-            (0.0, 2.0, 6.0, 8.0)
+            Rect {
+                x: 0.0,
+                y: 2.0,
+                w: 6.0,
+                h: 8.0
+            }
         );
     }
 
@@ -362,7 +380,7 @@ mod tests {
             color: gdk::RGBA::new(1.0, 0.0, 0.0, 1.0),
             size: 18.0,
         });
-        let (x, y, w, h) = text.bounds();
+        let Rect { x, y, w, h } = text.bounds();
         assert!(x < 50.0 && x > 45.0);
         assert!(y < 20.0 && y + h > 20.0);
         assert!(w > 18.0);

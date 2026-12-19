@@ -1,40 +1,8 @@
 //! Board model: pasted pieces, snapping moves, z-order.
+use crate::geometry::Rect;
 
 /// Gap when snapping to a neighbour.
 pub const GAP: f64 = 16.0;
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Rect {
-    pub x: f64,
-    pub y: f64,
-    pub w: f64,
-    pub h: f64,
-}
-
-impl Rect {
-    pub fn right(&self) -> f64 {
-        self.x + self.w
-    }
-
-    pub fn bottom(&self) -> f64 {
-        self.y + self.h
-    }
-
-    pub fn contains(&self, px: f64, py: f64) -> bool {
-        px >= self.x && px < self.right() && py >= self.y && py < self.bottom()
-    }
-
-    pub fn union(&self, other: &Rect) -> Rect {
-        let x = self.x.min(other.x);
-        let y = self.y.min(other.y);
-        Rect {
-            x,
-            y,
-            w: self.right().max(other.right()) - x,
-            h: self.bottom().max(other.bottom()) - y,
-        }
-    }
-}
 
 /// Candidate starts of a segment of length len relative to a neighbour [o, o + olen]:
 /// flush with a gap on either side, aligned starts, ends and centers.

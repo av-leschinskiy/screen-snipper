@@ -6,32 +6,13 @@ use std::rc::Rc;
 
 use super::model::Collage;
 use super::render::{self, MARGIN};
-use crate::utils::{fit_transform, CANVAS_BG};
+use crate::view::{fit_transform, View, CANVAS_BG};
 // Outline of the selected fragment
 const SELECTION_RGB: (f64, f64, f64) = (0.21, 0.52, 0.89);
 // Snap radius in screen pixels
 const SNAP_RADIUS_PX: f64 = 8.0;
 // Margin around the "paper" in the window, screen pixels
 const VIEW_PADDING_PX: f64 = 24.0;
-
-/// Collage-to-screen projection: "fit" scale and offsets.
-#[derive(Clone, Copy)]
-struct View {
-    scale: f64,
-    ox: f64,
-    oy: f64,
-    bx: f64,
-    by: f64,
-}
-
-impl View {
-    fn to_collage(self, x: f64, y: f64) -> (f64, f64) {
-        (
-            (x - self.ox) / self.scale + self.bx,
-            (y - self.oy) / self.scale + self.by,
-        )
-    }
-}
 
 /// Dragging. The projection is frozen for the gesture — otherwise the bounding box
 /// changes under the cursor and the fragment "drifts".
@@ -42,21 +23,21 @@ struct Drag {
     grab_dy: f64,
 }
 
+/// Collage-to-screen placement: the paper with its margins fitted into the window,
+/// with padding around it.
 fn compute_view(collage: &Collage, w: f64, h: f64) -> Option<View> {
     let b = collage.bounds()?;
     let pad = VIEW_PADDING_PX;
-    let (scale, ox, oy) = fit_transform(
+    let fit = fit_transform(
         b.w + 2.0 * MARGIN,
         b.h + 2.0 * MARGIN,
         (w - 2.0 * pad).max(1.0),
         (h - 2.0 * pad).max(1.0),
     );
     Some(View {
-        scale,
-        ox: ox + pad,
-        oy: oy + pad,
-        bx: b.x - MARGIN,
-        by: b.y - MARGIN,
+        scale: fit.scale,
+        offset: (fit.offset.0 + pad, fit.offset.1 + pad),
+        origin: (b.x - MARGIN, b.y - MARGIN),
     })
 }
 
@@ -140,9 +121,9 @@ impl Canvas {
         };
 
         cr.save().ok();
-        cr.translate(view.ox, view.oy);
+        cr.translate(view.offset.0, view.offset.1);
         cr.scale(view.scale, view.scale);
-        cr.translate(-view.bx, -view.by);
+        cr.translate(-view.origin.0, -view.origin.1);
 
         // White "paper" — exactly what ends up in the final file
         if let Some(b) = collage.bounds() {
@@ -175,7 +156,7 @@ impl Canvas {
         ) else {
             return;
         };
-        let (cx, cy) = view.to_collage(x, y);
+        let (cx, cy) = view.to_content((x, y));
         let mut collage = self.collage.borrow_mut();
         let hit = collage.hit_test(cx, cy);
         // select raises the piece to the top — take the index after it
@@ -194,7 +175,7 @@ impl Canvas {
 
     fn drag_update(&self, x: f64, y: f64) {
         let Some(d) = self.drag.get() else { return };
-        let (cx, cy) = d.view.to_collage(x, y);
+        let (cx, cy) = d.view.to_content((x, y));
         self.collage.borrow_mut().move_selected(
             cx + d.grab_dx,
             cy + d.grab_dy,

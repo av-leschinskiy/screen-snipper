@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Screen Snipper is a screenshot and annotation tool written in Rust for GNOME on Wayland.
 The command name, application ID, screenshot directory, and configuration follow the
-`APP_NAME` and `APP_ID` constants in `src/utils.rs`. Before 2026-10-11, the
+`APP_NAME` and `APP_ID` constants in `src/main.rs`. Before 2026-10-11, the
 application was called `snip`. It does not migrate data from the old installation.
 
 - `screen-snipper` captures a screenshot through the XDG Desktop Portal. Select a region to crop the image and open it in the editor.
@@ -34,7 +34,7 @@ Build inside `nix develop`. The build requires pkg-config and the GTK4 libraries
 ## Architecture
 
 Each module in `src/` begins with a `//!` comment describing its purpose.
-Keep `editor/document`, `editor/state`, `board/model`, `board/render`, and `tools` independent of GTK.
+Keep `geometry`, `view`, `editor/document`, `editor/state`, `board/model`, `board/render`, and `tools` independent of GTK.
 The window modules (`editor/mod`, `board/mod`, and `board/canvas`) connect this logic to widgets.
 
 ### Implementation patterns
@@ -42,7 +42,7 @@ The window modules (`editor/mod`, `board/mod`, and `board/canvas`) connect this 
 - **GTK state.** GTK closures share ownership of `EditorState` through `Rc<RefCell<EditorState>>`. The `RefCell` provides interior mutability.
 - **Async I/O.** A Tokio runtime supports D-Bus I/O for zbus and ashpd. Futures run on the GLib executor through `glib::spawn_future_local`.
 - **Annotation tools.** New tools implement the `Annotation` trait and its `draw(cr)` method. `BrushTool` is a state machine whose `release()` method returns `Option<Stroke>`.
-- **Coordinates.** The editor scales the canvas. Use `scale` to convert pointer coordinates to image coordinates.
+- **Coordinates.** The editor scales the canvas. Convert pointer coordinates to image coordinates with `screen_to_image` in `src/editor/mod.rs`, which applies the `View` from `src/view.rs`.
 - **Single instance.** All windows share one long-lived process (`src/main.rs`), so **Add to Board** can send an image directly to the open board. Calling `app.quit()` would close every window, including the board. Resolve relative paths against the invoking process's working directory. Handlers must hold weak references to their window and ancestor widgets. GTK4 leaves reference cycles intact on close, which would keep both the window and its image in memory. Dynamic CSS applies process-wide. Use one provider for shared settings and draw per-window state, such as brush color, in the widget.
 - **Application identity.** See the [guide to the name, icons, desktop file, and installation](docs/features/app-identity.md).
 - **Testable logic.** Add GTK-independent behavior and its tests to the logic modules. Keep window handlers focused on widget interactions.

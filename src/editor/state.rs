@@ -4,8 +4,8 @@
 use std::path::PathBuf;
 
 use super::document::Document;
+use crate::geometry::{Point, Rect};
 use crate::tools::brush::BrushTool;
-use crate::tools::path::Point;
 use crate::tools::rect::RectTool;
 use crate::tools::{AnnotationItem, TextAnnotation};
 
@@ -73,8 +73,8 @@ pub(super) enum Effect {
     Sync,
     /// Typing starts: the entry opens at the pointer with this text
     EditText(String),
-    /// Zoom into the area (x, y, w, h), image coordinates
-    ZoomTo((f64, f64, f64, f64)),
+    /// Zoom into the area, image coordinates
+    ZoomTo(Rect),
     /// The image was cropped: back to this drawing tool
     Cropped(ActiveTool),
 }
@@ -258,7 +258,7 @@ impl EditorState {
                 let area = self
                     .rect
                     .release_bounds()
-                    .filter(|&(_, _, w, h)| w.max(h) * scale >= MOVE_THRESHOLD_PX);
+                    .filter(|area| area.w.max(area.h) * scale >= MOVE_THRESHOLD_PX);
                 area.map_or(Effect::Redraw, Effect::ZoomTo)
             }
             Gesture::Moving { from, .. } => {
@@ -298,7 +298,7 @@ impl EditorState {
                 let cropped = self
                     .rect
                     .release_bounds()
-                    .is_some_and(|(x, y, w, h)| self.doc.crop_to(x, y, w, h));
+                    .is_some_and(|area| self.doc.crop_to(area.x, area.y, area.w, area.h));
                 if cropped {
                     return Effect::Cropped(self.last_drawing_tool);
                 }
@@ -501,7 +501,12 @@ mod tests {
         assert!(st.drag((30.0, 20.0), false));
         assert_eq!(
             st.release((50.0, 40.0), 1.0, false),
-            Effect::ZoomTo((10.0, 10.0, 40.0, 30.0))
+            Effect::ZoomTo(Rect {
+                x: 10.0,
+                y: 10.0,
+                w: 40.0,
+                h: 30.0
+            })
         );
         assert!(!st.is_drawing() && !st.doc.can_undo());
         // A Ctrl+click is not an area

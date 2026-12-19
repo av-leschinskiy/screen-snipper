@@ -1,14 +1,23 @@
 //! CLI and the single app instance: launch commands are forwarded to the main process.
 mod board;
 mod capture;
+mod config;
 mod editor;
+mod files;
+mod geometry;
 mod help;
+mod paths;
 mod tools;
-mod utils;
+mod view;
 
 use clap::{Parser, Subcommand};
 use gtk4 as gtk;
 use gtk4::prelude::*;
+
+/// App name: screenshots folder, config directory, file prefix.
+const APP_NAME: &str = "screen-snipper";
+/// App id: D-Bus name of the single instance, desktop file and icon (data/).
+const APP_ID: &str = "dev.screensnipper.app";
 
 #[derive(Parser)]
 #[command(
@@ -48,7 +57,7 @@ fn main() -> gtk4::glib::ExitCode {
     // One instance per session: a second launch forwards its arguments to the main
     // process, so the editor sees the board window and puts the screenshot on it directly
     let app = libadwaita::Application::builder()
-        .application_id(utils::APP_ID)
+        .application_id(APP_ID)
         .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)
         .build();
 
