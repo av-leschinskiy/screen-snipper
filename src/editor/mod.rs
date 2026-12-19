@@ -1,6 +1,6 @@
 //! Editor window: canvas, drawing gestures, `win.*` actions (tool, undo/redo/copy/save,
-//! send to Telegram), autosave on close, keeping the copied screenshot after it. The drawing
-//! lives in `document`, the tools and the gesture in progress in `state`.
+//! send to Telegram), autosave on close. The drawing lives in `document`, the tools and the
+//! gesture in progress in `state`.
 mod document;
 mod panels;
 mod state;
@@ -16,6 +16,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use crate::clipboard;
 use crate::config::Config;
 use crate::geometry::{Point, Rect};
 use crate::tools::brush::BrushTool;
@@ -178,7 +179,7 @@ pub fn open_editor(
 
     if options.copy_on_open {
         let st = state.borrow();
-        if let Err(e) = copy_surface_to_clipboard(st.doc.image(), &window.clipboard()) {
+        if let Err(e) = clipboard::copy_surface(st.doc.image(), &window.clipboard()) {
             eprintln!("Failed to copy image on open: {e}");
         }
     }
@@ -852,7 +853,7 @@ impl Editor {
             .map_err(|e| e.to_string())
             .and_then(|surface| {
                 let window = self.window.upgrade().ok_or("window closed")?;
-                copy_surface_to_clipboard(&surface, &window.clipboard()).map_err(|e| e.to_string())
+                clipboard::copy_surface(&surface, &window.clipboard()).map_err(|e| e.to_string())
             });
         match copied {
             Ok(()) => {
@@ -1133,104 +1134,4 @@ fn canvas_to_page(da: &gtk::DrawingArea, x: f64, y: f64) -> Point {
 /// Canvas point → coordinates of the original image (annotations live in them).
 fn screen_to_image(state: &EditorState, da: &gtk::DrawingArea, x: f64, y: f64) -> Point {
     view_transform(state, da).to_content((x, y))
-}
-
-/// Copies surface pixels into a texture without PNG encoding. Cairo ARGB32
-/// on little-endian is exactly B8G8R8A8 premultiplied, RGB24 (PNG without alpha) is
-/// B8G8R8X8; the reverse conversion is `board::texture_to_surface`.
-fn surface_to_texture(surface: &cairo::ImageSurface) -> Result<gdk::Texture, cairo::BorrowError> {
-    let format = match surface.format() {
-        cairo::Format::Rgb24 => gdk::MemoryFormat::B8g8r8x8,
-        _ => gdk::MemoryFormat::B8g8r8a8Premultiplied,
-    };
-    let mut texture = None;
-    surface.with_data(|data| {
-        texture = Some(gdk::MemoryTexture::new(
-            surface.width(),
-            surface.height(),
-            format,
-            &glib::Bytes::from(data),
-            surface.stride() as usize,
-        ));
-    })?;
-    Ok(texture
-        .expect("with_data calls the closure on success")
-        .upcast())
-}
-
-fn copy_surface_to_clipboard(
-    surface: &cairo::ImageSurface,
-    clipboard: &gdk::Clipboard,
-) -> Result<(), cairo::BorrowError> {
-    let texture = surface_to_texture(surface)?;
-    clipboard.set_texture(&texture);
-    hold_while_clipboard_is_ours(clipboard);
-    Ok(())
-}
-
-thread_local! {
-    // The hold of the app while the clipboard holds its copy, and the handler that
-    // ends it; one for all copies — they end together when another app copies
-    static CLIPBOARD_HOLD: RefCell<Option<(gio::ApplicationHoldGuard, glib::SignalHandlerId)>> =
-        const { RefCell::new(None) };
-}
-
-/// On Wayland the copied screenshot lives in this process: closing the last window
-/// would quit it and empty the clipboard. The app stays up without windows until
-/// another app takes the clipboard.
-fn hold_while_clipboard_is_ours(clipboard: &gdk::Clipboard) {
-    if CLIPBOARD_HOLD.with_borrow(Option::is_some) {
-        return;
-    }
-    let Some(app) = gio::Application::default() else {
-        return;
-    };
-    let handler = clipboard.connect_changed(|clipboard| {
-        if clipboard.is_local() {
-            return;
-        }
-        if let Some((_hold, handler)) = CLIPBOARD_HOLD.take() {
-            clipboard.disconnect(handler);
-        }
-    });
-    CLIPBOARD_HOLD.set(Some((app.hold(), handler)));
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn surface_to_texture_preserves_dimensions_and_pixels() {
-        let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 17, 23).unwrap();
-        let cr = cairo::Context::new(&surface).unwrap();
-        cr.set_source_rgba(1.0, 0.0, 0.0, 0.5);
-        cr.paint().unwrap();
-        // Last row in another color — checks the stride
-        cr.set_operator(cairo::Operator::Source);
-        cr.set_source_rgb(0.0, 0.0, 1.0);
-        cr.rectangle(0.0, 22.0, 17.0, 1.0);
-        cr.fill().unwrap();
-        drop(cr);
-
-        let texture = surface_to_texture(&surface).unwrap();
-
-        assert_eq!(texture.width(), 17);
-        assert_eq!(texture.height(), 23);
-        // Default download is B8G8R8A8 premultiplied: semi-transparent red
-        let mut pixels = vec![0u8; 17 * 23 * 4];
-        texture.download(&mut pixels, 17 * 4);
-        assert_eq!(&pixels[0..4], &[0, 0, 128, 128]);
-        let last_row = 22 * 17 * 4;
-        assert_eq!(&pixels[last_row..last_row + 4], &[255, 0, 0, 255]);
-    }
-
-    #[test]
-    fn surface_to_texture_treats_rgb24_as_opaque() {
-        let surface = cairo::ImageSurface::create(cairo::Format::Rgb24, 2, 2).unwrap();
-        let texture = surface_to_texture(&surface).unwrap();
-        let mut pixels = vec![0u8; 2 * 2 * 4];
-        texture.download(&mut pixels, 2 * 4);
-        assert_eq!(&pixels[0..4], &[0, 0, 0, 255]);
-    }
 }

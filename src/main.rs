@@ -1,6 +1,7 @@
 //! CLI and the single app instance: launch commands are forwarded to the main process.
 mod board;
 mod capture;
+mod clipboard;
 mod config;
 mod editor;
 mod files;
