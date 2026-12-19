@@ -1,6 +1,6 @@
 //! Editor palettes and CSS: brush and border color presets, window accent border.
-use gdk4 as gdk;
 use gtk4 as gtk;
+use gtk4::gdk;
 use std::cell::RefCell;
 
 use crate::color::Color;

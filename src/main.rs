@@ -71,7 +71,7 @@ fn main() -> gtk4::glib::ExitCode {
         editor::register_accels(app);
         board::register_accels(app);
         help::register(app);
-        if let Some(display) = gdk4::Display::default() {
+        if let Some(display) = gtk::gdk::Display::default() {
             let theme = gtk::IconTheme::for_display(&display);
             for candidate in icon_search_candidates() {
                 if candidate.is_dir() {
