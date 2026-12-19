@@ -3,10 +3,10 @@ pub mod brush;
 pub mod path;
 pub mod rect;
 
-use gdk4 as gdk;
 use pangocairo::pango;
 use pangocairo::prelude::*;
 
+use crate::color::Color;
 use crate::geometry::{Point, Rect};
 
 /// A single annotation (finished stroke, shape, etc.)
@@ -19,13 +19,13 @@ pub trait Annotation {
 #[derive(Clone, Debug)]
 pub struct Stroke {
     pub points: Vec<Point>,
-    pub color: gdk::RGBA,
+    pub color: Color,
     pub width: f64,
     pub smooth: bool,
 }
 
 impl Stroke {
-    pub fn new(color: gdk::RGBA, width: f64) -> Self {
+    pub fn new(color: Color, width: f64) -> Self {
         Self {
             points: Vec::new(),
             color,
@@ -61,12 +61,7 @@ impl Annotation for Stroke {
             return;
         }
 
-        cr.set_source_rgba(
-            self.color.red() as f64,
-            self.color.green() as f64,
-            self.color.blue() as f64,
-            self.color.alpha() as f64,
-        );
+        self.color.set_source(cr);
         cr.set_line_width(self.width);
         cr.set_line_cap(cairo::LineCap::Round);
         cr.set_line_join(cairo::LineJoin::Round);
@@ -94,7 +89,7 @@ pub struct RectAnnotation {
     pub y: f64,
     pub width: f64,
     pub height: f64,
-    pub color: gdk::RGBA,
+    pub color: Color,
     pub line_width: f64,
 }
 
@@ -112,12 +107,7 @@ impl RectAnnotation {
 
 impl Annotation for RectAnnotation {
     fn draw(&self, cr: &cairo::Context) {
-        cr.set_source_rgba(
-            self.color.red() as f64,
-            self.color.green() as f64,
-            self.color.blue() as f64,
-            self.color.alpha() as f64,
-        );
+        self.color.set_source(cr);
         cr.set_line_width(self.line_width);
         cr.set_line_join(cairo::LineJoin::Miter);
         cr.rectangle(self.x, self.y, self.width, self.height);
@@ -131,7 +121,7 @@ pub struct TextAnnotation {
     pub x: f64,
     pub y: f64,
     pub text: String,
-    pub color: gdk::RGBA,
+    pub color: Color,
     pub size: f64,
 }
 
@@ -145,13 +135,13 @@ impl TextAnnotation {
 
 /// Halo around the letters: dark around light colors, white around the rest —
 /// the text stays readable on any part of the screenshot.
-fn halo_color(color: &gdk::RGBA) -> (f64, f64, f64) {
-    let luminance = 0.2126 * color.red() + 0.7152 * color.green() + 0.0722 * color.blue();
-    if luminance > 0.6 {
-        (0.0, 0.0, 0.0)
+fn halo_color(color: Color) -> Color {
+    let halo = if color.luminance() > 0.6 {
+        Color::BLACK
     } else {
-        (1.0, 1.0, 1.0)
-    }
+        Color::WHITE
+    };
+    halo.with_alpha(color.a)
 }
 
 impl TextAnnotation {
@@ -178,17 +168,11 @@ impl Annotation for TextAnnotation {
         let (layout, top) = self.layout(pangocairo::functions::create_layout(cr));
         cr.move_to(self.x, top);
         pangocairo::functions::layout_path(cr, &layout);
-        let (r, g, b) = halo_color(&self.color);
-        cr.set_source_rgba(r, g, b, self.color.alpha() as f64);
+        halo_color(self.color).set_source(cr);
         cr.set_line_width(self.halo_width());
         cr.set_line_join(cairo::LineJoin::Round);
         let _ = cr.stroke_preserve();
-        cr.set_source_rgba(
-            self.color.red() as f64,
-            self.color.green() as f64,
-            self.color.blue() as f64,
-            self.color.alpha() as f64,
-        );
+        self.color.set_source(cr);
         let _ = cr.fill();
     }
 }
@@ -295,7 +279,7 @@ mod tests {
     fn test_single_point_stroke_draws_a_dot() {
         let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 10, 10).unwrap();
         let cr = cairo::Context::new(&surface).unwrap();
-        let mut stroke = Stroke::new(gdk::RGBA::new(1.0, 0.0, 0.0, 1.0), 4.0);
+        let mut stroke = Stroke::new(Color::new(1.0, 0.0, 0.0, 1.0), 4.0);
         stroke.add_point(5.0, 5.0);
         stroke.draw(&cr);
         drop(cr);
@@ -314,7 +298,7 @@ mod tests {
             x: 50.0,
             y: 20.0,
             text: "Before".to_string(),
-            color: gdk::RGBA::new(1.0, 0.0, 0.0, 1.0),
+            color: Color::new(1.0, 0.0, 0.0, 1.0),
             size: 18.0,
         }
         .draw(&cr);
@@ -331,15 +315,17 @@ mod tests {
 
     #[test]
     fn test_halo_contrasts_with_the_text() {
-        let yellow = gdk::RGBA::new(1.0, 0.85, 0.0, 1.0);
-        let blue = gdk::RGBA::new(0.3, 0.5, 1.0, 1.0);
-        assert_eq!(halo_color(&yellow), (0.0, 0.0, 0.0));
-        assert_eq!(halo_color(&blue), (1.0, 1.0, 1.0));
+        let yellow = Color::new(1.0, 0.85, 0.0, 1.0);
+        let blue = Color::new(0.3, 0.5, 1.0, 1.0);
+        assert_eq!(halo_color(yellow), Color::BLACK);
+        assert_eq!(halo_color(blue), Color::WHITE);
+        // The halo fades together with the text
+        assert_eq!(halo_color(blue.with_alpha(0.5)).a, 0.5);
     }
 
     #[test]
     fn test_bounds_include_line_width() {
-        let red = gdk::RGBA::new(1.0, 0.0, 0.0, 1.0);
+        let red = Color::new(1.0, 0.0, 0.0, 1.0);
         let rect = AnnotationItem::Rect(RectAnnotation {
             x: 10.0,
             y: 20.0,
@@ -377,7 +363,7 @@ mod tests {
             x: 50.0,
             y: 20.0,
             text: "Before".to_string(),
-            color: gdk::RGBA::new(1.0, 0.0, 0.0, 1.0),
+            color: Color::new(1.0, 0.0, 0.0, 1.0),
             size: 18.0,
         });
         let Rect { x, y, w, h } = text.bounds();
@@ -388,7 +374,7 @@ mod tests {
 
     #[test]
     fn test_only_brush_strokes_are_not_movable() {
-        let red = gdk::RGBA::new(1.0, 0.0, 0.0, 1.0);
+        let red = Color::new(1.0, 0.0, 0.0, 1.0);
         let mut stroke = Stroke::new(red, 2.0);
         stroke.add_point(1.0, 1.0);
         assert!(!AnnotationItem::Stroke(stroke).movable());
@@ -413,7 +399,7 @@ mod tests {
 
     #[test]
     fn test_translated_moves_every_kind() {
-        let red = gdk::RGBA::new(1.0, 0.0, 0.0, 1.0);
+        let red = Color::new(1.0, 0.0, 0.0, 1.0);
         let mut stroke = Stroke::new(red, 2.0);
         stroke.add_point(1.0, 1.0);
         let moved = AnnotationItem::Stroke(stroke).translated(3.0, -1.0);
@@ -437,7 +423,7 @@ mod tests {
             y: 0.0,
             width: 100.0,
             height: 50.0,
-            color: gdk::RGBA::new(1.0, 0.0, 0.0, 1.0),
+            color: Color::new(1.0, 0.0, 0.0, 1.0),
             line_width: 4.0,
         });
         assert!(rect.hits(-4.0, 20.0, 3.0));
@@ -448,7 +434,7 @@ mod tests {
 
     #[test]
     fn test_stroke_is_hit_along_its_line() {
-        let mut stroke = Stroke::new(gdk::RGBA::new(1.0, 0.0, 0.0, 1.0), 4.0);
+        let mut stroke = Stroke::new(Color::new(1.0, 0.0, 0.0, 1.0), 4.0);
         stroke.add_point(0.0, 0.0);
         stroke.add_point(100.0, 100.0);
         let stroke = AnnotationItem::Stroke(stroke);

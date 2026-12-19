@@ -207,8 +207,8 @@ fn move_last(from: &mut Vec<Edit>, to: &mut Vec<Edit>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::color::Color;
     use crate::tools::RectAnnotation;
-    use gdk4 as gdk;
 
     fn white(w: i32, h: i32) -> cairo::ImageSurface {
         let s = cairo::ImageSurface::create(cairo::Format::ARgb32, w, h).unwrap();
@@ -226,7 +226,7 @@ mod tests {
             y: 2.0,
             width: 4.0,
             height: 4.0,
-            color: gdk::RGBA::new(1.0, 0.0, 0.0, 1.0),
+            color: Color::new(1.0, 0.0, 0.0, 1.0),
             line_width: 2.0,
         })
     }

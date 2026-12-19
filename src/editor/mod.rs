@@ -25,7 +25,7 @@ use crate::{files, paths, view};
 use document::Document;
 use panels::{build_bottom_bar, build_header_menu};
 use state::{ActiveTool, EditorState, Effect, Gesture, SELECTION_PAD_PX};
-use style::{rgba_from_arr, shared_css};
+use style::shared_css;
 
 // Extra window height for the headerbar + toolbar
 const WINDOW_HEIGHT_PADDING: i32 = 90;
@@ -78,13 +78,13 @@ pub fn open_editor(
     let state = Rc::new(RefCell::new(EditorState::new(
         Document::new(surface),
         path.clone(),
-        BrushTool::new(rgba_from_arr(cfg.color), cfg.width),
+        BrushTool::new(cfg.color, cfg.width),
     )));
 
     let filename = paths::display_title(&path);
     let window = build_window(app, &filename, (img_w, img_h));
     // The border color is a shared setting, so one provider serves every window of the process
-    let border_css = shared_css(&rgba_from_arr(cfg.border_color));
+    let border_css = shared_css(cfg.border_color);
 
     // === Header ===
     let window_title = libadwaita::WindowTitle::new(&filename, &format!("{img_w} × {img_h}"));

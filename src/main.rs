@@ -2,6 +2,7 @@
 mod board;
 mod capture;
 mod clipboard;
+mod color;
 mod config;
 mod editor;
 mod files;

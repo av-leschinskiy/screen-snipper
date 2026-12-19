@@ -1,17 +1,16 @@
 //! Brush: a stroke of points from press to release.
-use gdk4 as gdk;
-
 use super::Stroke;
+use crate::color::Color;
 
 /// Brush tool state.
 pub struct BrushTool {
-    color: gdk::RGBA,
+    color: Color,
     width: f64,
     current_stroke: Option<Stroke>,
 }
 
 impl BrushTool {
-    pub fn new(color: gdk::RGBA, width: f64) -> Self {
+    pub fn new(color: Color, width: f64) -> Self {
         Self {
             color,
             width,
@@ -19,11 +18,11 @@ impl BrushTool {
         }
     }
 
-    pub fn color(&self) -> gdk::RGBA {
+    pub fn color(&self) -> Color {
         self.color
     }
 
-    pub fn set_color(&mut self, color: gdk::RGBA) {
+    pub fn set_color(&mut self, color: Color) {
         self.color = color;
     }
 
@@ -74,7 +73,7 @@ mod tests {
 
     #[test]
     fn test_brush_stroke_lifecycle() {
-        let mut brush = BrushTool::new(gdk::RGBA::new(1.0, 0.0, 0.0, 1.0), 2.0);
+        let mut brush = BrushTool::new(Color::new(1.0, 0.0, 0.0, 1.0), 2.0);
         brush.press(10.0, 20.0);
         assert!(brush.current_stroke().is_some());
         brush.motion(30.0, 40.0, false);
@@ -89,7 +88,7 @@ mod tests {
 
     #[test]
     fn test_brush_cancel_drops_stroke() {
-        let mut brush = BrushTool::new(gdk::RGBA::new(1.0, 0.0, 0.0, 1.0), 2.0);
+        let mut brush = BrushTool::new(Color::new(1.0, 0.0, 0.0, 1.0), 2.0);
         brush.press(0.0, 0.0);
         brush.motion(10.0, 10.0, false);
         brush.cancel();
@@ -99,7 +98,7 @@ mod tests {
 
     #[test]
     fn test_brush_straight_keeps_press_point_and_current() {
-        let mut brush = BrushTool::new(gdk::RGBA::new(1.0, 0.0, 0.0, 1.0), 2.0);
+        let mut brush = BrushTool::new(Color::new(1.0, 0.0, 0.0, 1.0), 2.0);
         brush.press(0.0, 0.0);
         brush.motion(5.0, 9.0, false);
         brush.motion(10.0, 3.0, true);
@@ -112,7 +111,7 @@ mod tests {
 
     #[test]
     fn test_brush_click_leaves_a_dot() {
-        let mut brush = BrushTool::new(gdk::RGBA::new(1.0, 0.0, 0.0, 1.0), 2.0);
+        let mut brush = BrushTool::new(Color::new(1.0, 0.0, 0.0, 1.0), 2.0);
         brush.press(10.0, 20.0);
         let stroke = brush.release(1.0).unwrap();
         assert_eq!(stroke.points, [(10.0, 20.0)]);
@@ -120,19 +119,19 @@ mod tests {
 
     #[test]
     fn test_brush_uses_configured_color_and_width() {
-        let mut brush = BrushTool::new(gdk::RGBA::new(1.0, 0.0, 0.0, 1.0), 2.0);
+        let mut brush = BrushTool::new(Color::new(1.0, 0.0, 0.0, 1.0), 2.0);
         brush.press(0.0, 0.0);
         brush.motion(10.0, 10.0, false);
         let stroke = brush.release(1.0).unwrap();
-        assert_eq!(stroke.color, gdk::RGBA::new(1.0, 0.0, 0.0, 1.0));
+        assert_eq!(stroke.color, Color::new(1.0, 0.0, 0.0, 1.0));
         assert_eq!(stroke.width, 2.0);
 
-        brush.set_color(gdk::RGBA::new(0.0, 1.0, 0.0, 1.0));
+        brush.set_color(Color::new(0.0, 1.0, 0.0, 1.0));
         brush.set_width(5.0);
         brush.press(0.0, 0.0);
         brush.motion(10.0, 10.0, false);
         let stroke = brush.release(1.0).unwrap();
-        assert_eq!(stroke.color, gdk::RGBA::new(0.0, 1.0, 0.0, 1.0));
+        assert_eq!(stroke.color, Color::new(0.0, 1.0, 0.0, 1.0));
         assert_eq!(stroke.width, 5.0);
     }
 }
