@@ -653,7 +653,6 @@ fn connect_autosave(editor: &Editor, window: &libadwaita::ApplicationWindow) {
     });
 }
 
-/// Saving on close failed: keep the window or close it, discarding the drawing.
 /// Logical size of the smallest monitor: the window isn't on a monitor before it is shown,
 /// and the smallest one is where it could get too large.
 fn smallest_monitor() -> Option<(i32, i32)> {
@@ -665,6 +664,7 @@ fn smallest_monitor() -> Option<(i32, i32)> {
         .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1)))
 }
 
+/// Saving on close failed: keep the window or close it, discarding the drawing.
 fn confirm_close_unsaved(
     window: &libadwaita::ApplicationWindow,
     state: &Rc<RefCell<EditorState>>,
