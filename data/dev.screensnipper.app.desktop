@@ -1,0 +1,14 @@
+[Desktop Entry]
+Name=Screen Snipper
+Comment=Take screenshots and annotate them
+Exec=screen-snipper
+Icon=dev.screensnipper.app
+Terminal=false
+Type=Application
+Categories=Utility;Graphics;
+Keywords=screenshot;snip;snipper;annotation;
+Actions=board;
+
+[Desktop Action board]
+Name=Collage Board
+Exec=screen-snipper board
