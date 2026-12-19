@@ -34,7 +34,7 @@ Build inside `nix develop`. The build requires pkg-config and the GTK4 libraries
 ## Architecture
 
 Each module in `src/` begins with a `//!` comment describing its purpose.
-Keep `editor/document`, `board/model`, `board/render`, and `tools` independent of GTK.
+Keep `editor/document`, `editor/state`, `board/model`, `board/render`, and `tools` independent of GTK.
 The window modules (`editor/mod`, `board/mod`, and `board/canvas`) connect this logic to widgets.
 
 ### Implementation patterns

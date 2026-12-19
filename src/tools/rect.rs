@@ -30,11 +30,6 @@ impl RectTool {
         }
     }
 
-    /// A gesture is in progress: the button is pressed.
-    pub fn is_active(&self) -> bool {
-        self.start.is_some()
-    }
-
     /// Forget the unfinished rectangle.
     pub fn cancel(&mut self) {
         self.start = None;
@@ -130,13 +125,12 @@ mod tests {
     fn test_rect_cancel_drops_rect() {
         let mut tool = RectTool::new();
         tool.press(10.0, 20.0);
+        let color = gdk::RGBA::new(1.0, 0.0, 0.0, 1.0);
         tool.motion(50.0, 60.0);
-        assert!(tool.is_active());
+        assert!(tool.current_rect(color, 2.0).is_some());
         tool.cancel();
-        assert!(!tool.is_active());
-        assert!(tool
-            .release(gdk::RGBA::new(1.0, 0.0, 0.0, 1.0), 2.0)
-            .is_none());
+        assert!(tool.current_rect(color, 2.0).is_none());
+        assert!(tool.release(color, 2.0).is_none());
     }
 
     #[test]
