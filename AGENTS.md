@@ -48,7 +48,7 @@ The window modules (`editor/mod`, `board/mod`, and `board/canvas`) connect this 
 - **Application identity.** See the [guide to the name, icons, desktop file, and installation](docs/features/app-identity.md).
 - **Testable logic.** Add GTK-independent behavior and its tests to the logic modules. Keep window handlers focused on widget interactions.
 - **Keyboard shortcuts.** Use `win.*` window actions and the module's `register_accels` function. GTK matches Latin-letter shortcuts across keyboard layouts. See `editor::register_accels` for exceptions involving Shift.
-- **Collage board.** Drawing takes place in the regular editor after **Combine**. On Wayland, the source process owns the clipboard, so its contents disappear when that process exits. Windows, an active capture (`start_capture` in `src/capture.rs`), and ownership of clipboard content (`hold_while_clipboard_is_ours` in `src/editor/mod.rs`) keep the process alive. If the last window closes while the application owns the clipboard, the process keeps running until another application takes ownership.
+- **Collage board.** Drawing takes place in the regular editor after **Combine**. On Wayland, the source process owns the clipboard, so its contents disappear when that process exits. Windows, an active capture (`start_capture` in `src/capture.rs`), and ownership of clipboard content (`hold_while_clipboard_is_ours` in `src/clipboard.rs`) keep the process alive. If the last window closes while the application owns the clipboard, the process keeps running until another application takes ownership.
 
 ## Documentation
 

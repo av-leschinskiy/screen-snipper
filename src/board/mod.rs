@@ -13,7 +13,7 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use crate::editor::{self, EditorOptions};
-use crate::{files, paths};
+use crate::{clipboard, files, paths};
 use canvas::Canvas;
 
 const DEFAULT_WIDTH: i32 = 1400;
@@ -146,7 +146,7 @@ fn paste(canvas: &Rc<Canvas>, clipboard: &gdk::Clipboard, toasts: libadwaita::To
     let (canvas, clipboard) = (canvas.clone(), clipboard.clone());
     glib::spawn_future_local(async move {
         let surface = match clipboard.read_texture_future().await {
-            Ok(Some(texture)) => texture_to_surface(&texture).map_err(|e| e.to_string()),
+            Ok(Some(texture)) => clipboard::texture_to_surface(&texture).map_err(|e| e.to_string()),
             Ok(None) => Err("no image in the clipboard".to_string()),
             Err(e) => Err(e.to_string()),
         };
@@ -155,20 +155,6 @@ fn paste(canvas: &Rc<Canvas>, clipboard: &gdk::Clipboard, toasts: libadwaita::To
             Err(e) => toasts.add_toast(libadwaita::Toast::new(&format!("Couldn't paste: {e}"))),
         }
     });
-}
-
-/// Copies texture pixels into a cairo surface. The default download format is
-/// B8G8R8A8 premultiplied, which on little-endian is exactly cairo ARGB32.
-fn texture_to_surface(texture: &gdk::Texture) -> Result<cairo::ImageSurface, cairo::Error> {
-    let mut surface =
-        cairo::ImageSurface::create(cairo::Format::ARgb32, texture.width(), texture.height())?;
-    let stride = surface.stride() as usize;
-    {
-        let mut data = surface.data().map_err(|_| cairo::Error::SurfaceFinished)?;
-        texture.download(&mut data, stride);
-    }
-    surface.mark_dirty();
-    Ok(surface)
 }
 
 /// "Combine": new screenshot → editor (with auto-copy) → the board closes.
@@ -205,23 +191,5 @@ fn combine(
         Err(e) => toasts.add_toast(libadwaita::Toast::new(&format!(
             "Couldn't save the collage: {e}"
         ))),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_texture_to_surface_keeps_size_and_pixels() {
-        // 2×1: red and semi-transparent blue, RGBA straight alpha
-        let bytes = glib::Bytes::from_owned(vec![255u8, 0, 0, 255, 0, 0, 255, 128]);
-        let texture = gdk::MemoryTexture::new(2, 1, gdk::MemoryFormat::R8g8b8a8, &bytes, 8);
-        let mut surface = texture_to_surface(texture.upcast_ref()).unwrap();
-        assert_eq!((surface.width(), surface.height()), (2, 1));
-        let data = surface.data().unwrap();
-        // ARGB32 little-endian: [B, G, R, A], premultiplied
-        assert_eq!(&data[0..4], &[0, 0, 255, 255]);
-        assert_eq!(&data[4..8], &[128, 0, 0, 128]);
     }
 }
