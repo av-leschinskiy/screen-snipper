@@ -11,12 +11,12 @@ tags: [packaging, icons, desktop]
 The repository is called `screen-snipper`. The interface displays **Screen Snipper**.
 
 - The package name in [Cargo.toml](../../Cargo.toml) sets the command name.
-- `APP_NAME` in [src/utils.rs](../../src/utils.rs) names the screenshot directory
-  (`utils::screenshots_dir`) and the configuration directory (`utils::config_path`).
+- `APP_NAME` in [src/main.rs](../../src/main.rs) names the screenshot directory
+  (`paths::screenshots_dir`) and the configuration directory (`config::config_path`).
   Screenshot filenames and UI icon names also use it as a prefix.
 - `APP_ID` in the same file sets the D-Bus name that enforces a single running
-  instance in [src/main.rs](../../src/main.rs). It also names the desktop file
-  and application icon. Windows use this ID to look up their icon.
+  instance. It also names the desktop file and application icon. Windows use
+  this ID to look up their icon.
 
 The desktop file at `data/<APP_ID>.desktop` defines the name in the applications
 menu, the launch command, the icon, and the **Collage Board** action in the

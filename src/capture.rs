@@ -2,7 +2,7 @@
 use gtk4::glib;
 use std::path::PathBuf;
 
-use crate::utils;
+use crate::{files, paths};
 
 /// Runs the capture flow: GNOME screenshot dialog → copy into our folder → on_done(path).
 pub fn start_capture(app: &libadwaita::Application, on_done: impl Fn(PathBuf) + 'static) {
@@ -16,9 +16,9 @@ pub fn start_capture(app: &libadwaita::Application, on_done: impl Fn(PathBuf) + 
                 // Copy into our folder with our name format. The portal file stays as the
                 // untouched original: the editor saves the drawing and crop into our copy,
                 // and a botched edit can start over from the original
-                match utils::new_screenshot_path() {
+                match paths::new_screenshot_path() {
                     Ok(dest_path) => {
-                        if let Err(e) = utils::copy_file(&source_path, &dest_path) {
+                        if let Err(e) = files::copy_file(&source_path, &dest_path) {
                             eprintln!("Failed to copy screenshot: {e}");
                             return;
                         }

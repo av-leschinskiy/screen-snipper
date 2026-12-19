@@ -3,7 +3,7 @@ use gdk4 as gdk;
 use gtk4 as gtk;
 use std::cell::RefCell;
 
-use crate::utils;
+use crate::config::Config;
 
 // Window accent border width
 const WINDOW_BORDER_WIDTH: i32 = 3;
@@ -90,10 +90,10 @@ pub(super) fn apply_border_color(color: gdk::RGBA, border_css: &gtk::CssProvider
 /// Changes one setting in the config. Writing a whole in-memory copy is not an option:
 /// one process has several editors open, and one copy would overwrite
 /// another editor's changes.
-pub(super) fn persist_config(update: impl FnOnce(&mut utils::Config)) {
-    let mut config = utils::load_config();
+pub(super) fn persist_config(update: impl FnOnce(&mut Config)) {
+    let mut config = Config::load();
     update(&mut config);
-    if let Err(e) = utils::save_config(&config) {
+    if let Err(e) = config.save() {
         eprintln!("Failed to save config: {e}");
     }
 }

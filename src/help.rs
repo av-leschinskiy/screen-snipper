@@ -62,10 +62,10 @@ fn show(app: &libadwaita::Application) {
     let markdown = fill(
         guide(),
         &shortcuts_table(app),
-        &crate::utils::screenshots_dir().display().to_string(),
+        &crate::paths::screenshots_dir().display().to_string(),
     );
     let dir = gtk::glib::user_cache_dir()
-        .join(crate::utils::APP_NAME)
+        .join(crate::APP_NAME)
         .join("guide");
     let path = dir.join("guide.html");
     // Images are referenced by relative paths, so they go next to the page
