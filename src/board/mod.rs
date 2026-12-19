@@ -61,7 +61,7 @@ fn build_window(app: &libadwaita::Application) -> Rc<Canvas> {
     let toasts = libadwaita::ToastOverlay::new();
     let canvas = Canvas::new();
 
-    let fix_btn = gtk::Button::builder()
+    let combine_btn = gtk::Button::builder()
         .label("Combine")
         .tooltip_text("Merge into one screenshot and open it in the editor")
         .css_classes(["suggested-action"])
@@ -73,14 +73,14 @@ fn build_window(app: &libadwaita::Application) -> Rc<Canvas> {
             window.downgrade(),
             toasts.downgrade(),
         );
-        fix_btn.connect_clicked(move |_| {
+        combine_btn.connect_clicked(move |_| {
             if let (Some(app), Some(canvas), Some(window), Some(toasts)) = (
                 app.upgrade(),
                 canvas.upgrade(),
                 window.upgrade(),
                 toasts.upgrade(),
             ) {
-                fix(&app, &canvas, &window, &toasts);
+                combine(&app, &canvas, &window, &toasts);
             }
         });
     }
@@ -130,7 +130,7 @@ fn build_window(app: &libadwaita::Application) -> Rc<Canvas> {
     }
 
     let header = libadwaita::HeaderBar::new();
-    header.pack_end(&fix_btn);
+    header.pack_end(&combine_btn);
     let toolbar_view = libadwaita::ToolbarView::new();
     toolbar_view.add_top_bar(&header);
     toolbar_view.set_content(Some(&canvas.widget));
@@ -172,7 +172,7 @@ fn texture_to_surface(texture: &gdk::Texture) -> Result<cairo::ImageSurface, cai
 }
 
 /// "Combine": new screenshot → editor (with auto-copy) → the board closes.
-fn fix(
+fn combine(
     app: &libadwaita::Application,
     canvas: &Canvas,
     window: &libadwaita::ApplicationWindow,
