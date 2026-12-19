@@ -25,9 +25,11 @@ cargo test               # Run all tests
 cargo test <test_name>   # Run a single test
 cargo clippy             # Lint
 cargo fmt                # Format the code
+python3 scripts/check-docs.py search . --tags  # List documentation topics
+python3 scripts/check-docs.py check .          # Check documentation atoms and links
 ```
 
-Build inside `nix develop`. The build requires pkg-config and the GTK4 libraries from the Nix shell.
+Build inside `nix develop`. The build requires pkg-config and the GTK4 libraries from the Nix shell. The shell also provides Python with PyYAML for the documentation checker.
 
 ## Architecture
 
@@ -49,13 +51,17 @@ The window modules (`editor/mod`, `board/mod`, and `board/canvas`) connect this 
 
 ## Documentation
 
-Use `docs/features/` to document the current model, invariants, and design decisions that the code alone cannot explain. Link to the relevant file or symbol. Each document's frontmatter includes `title`, `description` (what it covers and when to read it), `tags`, and `code` (paths to the authoritative source files).
+`docs/` holds developer documentation as atoms. Each atom answers one enduring question and is found by its tags. Follow the [documentation conventions](docs/conventions/documentation.md).
 
-Keep the user guide in `docs/user/guide.md` in English to match the interface. The binary embeds the guide, and F1 opens it through `src/help.rs`. Use placeholders for values defined in code, such as shortcuts and the screenshot directory. `help.rs` fills them in when the guide opens. When adding an action with a shortcut, add it to `SHORTCUTS` in that file. The binary embeds the entire `docs/user/images/` directory. Capture window screenshots with the current version and compress them using `oxipng`.
+- Before editing, and again whenever the scope changes, run `python3 scripts/check-docs.py search . --tags`. Then search with the few tags that name the task, for example `python3 scripts/check-docs.py search . --tag icons --tag packaging`. Read every relevant atom and follow its links. If no match fits, scan the [topic index](docs/README.md).
+- Update affected atoms alongside the code. Add an atom for a rule, invariant, or design decision that the code alone cannot explain and no atom holds. Name the atoms you relied on in the change description.
+- After editing `docs/`, run `python3 scripts/check-docs.py generate .` and `python3 scripts/check-docs.py check .`. Commit the generated index and Obsidian views with the change.
+
+Keep the user guide in `help/guide.md`, outside the atom collection and in English to match the interface. The binary embeds the guide, and F1 opens it through `src/help.rs`. Use placeholders for values defined in code, such as shortcuts and the screenshot directory. `help.rs` fills them in when the guide opens. When adding an action with a shortcut, add it to `SHORTCUTS` in that file. The binary embeds the entire `help/` directory, including `help/images/`. Capture window screenshots with the current version and compress them using `oxipng`.
 
 ## Decision history
 
-`docs/superpowers/` contains dated specifications and plans. For the current design, consult the code and `docs/features/`.
+Git holds the decision history. Dated specifications and plans are working materials, so keep them outside `docs/`, which the checker reserves for atoms. For the current design, consult the code and the atoms.
 
 ## Conventions
 

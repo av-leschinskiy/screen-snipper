@@ -1,0 +1,6 @@
+{
+  "desktop": "Desktop file, application ID, and launcher integration",
+  "docs": "Finding, writing, and checking documentation atoms",
+  "icons": "Application and interface icons",
+  "packaging": "Installing and updating the Nix package"
+}

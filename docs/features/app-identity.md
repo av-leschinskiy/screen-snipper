@@ -2,7 +2,6 @@
 title: Application name, icons, and installation
 description: How Screen Snipper uses its names, where the desktop file and icons live, where the application icon comes from, and how nixos-config installs the application. Read this when renaming the application, changing its icon, adding a UI icon, or updating the package.
 tags: [packaging, icons, desktop]
-code: [src/utils.rs, src/main.rs, data/, Cargo.toml]
 ---
 
 ## How it works

@@ -1,4 +1,4 @@
-//! User guide: `docs/user/` (guide.md and its images) built into the binary and
+//! User guide: `help/` (guide.md and its images) built into the binary and
 //! opened as an HTML page in the default browser (F1). Facts that live in code — shortcuts and the
 //! screenshots folder — are filled in when the guide opens, not written in it.
 use gtk4 as gtk;
@@ -6,7 +6,7 @@ use gtk4::gio;
 use gtk4::prelude::*;
 
 // The whole folder: an image added next to guide.md ships without listing it in code
-static USER_DOCS: include_dir::Dir = include_dir::include_dir!("$CARGO_MANIFEST_DIR/docs/user");
+static USER_DOCS: include_dir::Dir = include_dir::include_dir!("$CARGO_MANIFEST_DIR/help");
 const GUIDE_FILE: &str = "guide.md";
 const SHORTCUTS_MARKER: &str = "<!-- shortcuts -->";
 const SCREENSHOTS_DIR_MARKER: &str = "<!-- screenshots-dir -->";
@@ -97,7 +97,7 @@ fn guide() -> &'static str {
     USER_DOCS
         .get_file(GUIDE_FILE)
         .and_then(|f| f.contents_utf8())
-        .expect("docs/user/guide.md is embedded")
+        .expect("help/guide.md is embedded")
 }
 
 /// Replaces the markers with facts taken from code.

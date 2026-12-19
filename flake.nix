@@ -16,6 +16,7 @@
           cargo
           clippy
           rustfmt
+          (python3.withPackages (ps: [ ps.pyyaml ])) # scripts/check-docs.py
         ];
 
         buildInputs = with pkgs; [
