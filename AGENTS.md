@@ -25,6 +25,7 @@ cargo test               # Run all tests
 cargo test <test_name>   # Run a single test
 cargo clippy             # Lint
 cargo fmt                # Format the code
+nix flake check          # Run what CI runs: fmt, clippy, the release build with tests, and the docs check
 python3 scripts/check-docs.py search . --tags  # List documentation topics
 python3 scripts/check-docs.py check .          # Check documentation atoms and links
 ```
