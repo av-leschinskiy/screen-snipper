@@ -2,43 +2,37 @@
 use gtk4::glib;
 use std::path::PathBuf;
 
+use crate::error::{Context, Result};
 use crate::{files, paths};
 
 /// Runs the capture flow: GNOME screenshot dialog → copy into our folder → on_done(path).
 pub fn start_capture(app: &libadwaita::Application, on_done: impl Fn(PathBuf) + 'static) {
-    let app = app.clone();
-    let hold_guard = gio::prelude::ApplicationExtManual::hold(&app);
+    // Held until on_done has opened the editor window, which then holds the app itself.
+    // After a failure the app has no windows and exits by itself; quit() would also
+    // close other windows (the board)
+    let hold_guard = gio::prelude::ApplicationExtManual::hold(app);
     glib::spawn_future_local(async move {
-        match take_portal_screenshot().await {
-            Ok(uri) => {
-                let source_path = uri_to_path(&uri);
-
-                // Copy into our folder with our name format. The portal file stays as the
-                // untouched original: the editor saves the drawing and crop into our copy,
-                // and a botched edit can start over from the original
-                match paths::new_screenshot_path() {
-                    Ok(dest_path) => {
-                        if let Err(e) = files::copy_file(&source_path, &dest_path) {
-                            eprintln!("Failed to copy screenshot: {e}");
-                            return;
-                        }
-                        on_done(dest_path);
-                    }
-                    Err(e) => eprintln!("Failed to create screenshot path: {e}"),
-                }
-                // Drop the hold AFTER on_done — the editor window already exists and holds the app
-                drop(hold_guard);
-            }
-            Err(e) => {
-                // With no windows the app exits by itself; quit() would also close other windows (the board)
-                eprintln!("Portal screenshot cancelled or failed: {e}");
-                drop(hold_guard);
-            }
+        match capture_to_file().await {
+            Ok(path) => on_done(path),
+            Err(e) => eprintln!("{e}"),
         }
+        drop(hold_guard);
     });
 }
 
-async fn take_portal_screenshot() -> Result<String, Box<dyn std::error::Error>> {
+/// Takes a screenshot and copies it into our folder with our name format. The portal
+/// file stays as the untouched original: the editor saves the drawing and crop into our
+/// copy, and a botched edit can start over from the original.
+async fn capture_to_file() -> Result<PathBuf> {
+    let uri = take_portal_screenshot()
+        .await
+        .context("Portal screenshot cancelled or failed")?;
+    let path = paths::new_screenshot_path().context("Failed to create screenshot path")?;
+    files::copy_file(&uri_to_path(&uri), &path).context("Failed to copy screenshot")?;
+    Ok(path)
+}
+
+async fn take_portal_screenshot() -> std::result::Result<String, ashpd::Error> {
     use ashpd::desktop::screenshot::Screenshot;
 
     let response = Screenshot::request()

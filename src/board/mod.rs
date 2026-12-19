@@ -10,9 +10,11 @@ use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use libadwaita::prelude::*;
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 
 use crate::editor::{self, EditorOptions};
+use crate::error::{Error, Result};
 use crate::{clipboard, files, paths};
 use canvas::Canvas;
 
@@ -145,16 +147,27 @@ fn build_window(app: &libadwaita::Application) -> Rc<Canvas> {
 fn paste(canvas: &Rc<Canvas>, clipboard: &gdk::Clipboard, toasts: libadwaita::ToastOverlay) {
     let (canvas, clipboard) = (canvas.clone(), clipboard.clone());
     glib::spawn_future_local(async move {
-        let surface = match clipboard.read_texture_future().await {
-            Ok(Some(texture)) => clipboard::texture_to_surface(&texture).map_err(|e| e.to_string()),
-            Ok(None) => Err("no image in the clipboard".to_string()),
-            Err(e) => Err(e.to_string()),
-        };
-        match surface {
+        match read_image(&clipboard).await {
             Ok(surface) => canvas.add_fragment(surface),
             Err(e) => toasts.add_toast(libadwaita::Toast::new(&format!("Couldn't paste: {e}"))),
         }
     });
+}
+
+async fn read_image(clipboard: &gdk::Clipboard) -> Result<cairo::ImageSurface> {
+    let texture = clipboard
+        .read_texture_future()
+        .await?
+        .ok_or(Error::Message("no image in the clipboard"))?;
+    Ok(clipboard::texture_to_surface(&texture)?)
+}
+
+/// Renders the collage into a new screenshot file.
+fn save_collage(canvas: &Canvas) -> Result<PathBuf> {
+    let surface = canvas.render()?;
+    let path = paths::new_screenshot_path()?;
+    files::save_png(&surface, &path)?;
+    Ok(path)
 }
 
 /// "Combine": new screenshot → editor (with auto-copy) → the board closes.
@@ -170,18 +183,10 @@ fn combine(
         ));
         return;
     }
-    let saved = canvas
-        .render()
-        .map_err(|e| e.to_string())
-        .and_then(|surface| {
-            let path = paths::new_screenshot_path().map_err(|e| e.to_string())?;
-            files::save_png(&surface, &path).map_err(|e| e.to_string())?;
-            Ok(path)
-        });
-    match saved {
+    match save_collage(canvas) {
         Ok(path) => {
             if let Err(e) = editor::open_editor(app, path, EditorOptions::captured_image()) {
-                toasts.add_toast(libadwaita::Toast::new(&e));
+                toasts.add_toast(libadwaita::Toast::new(&e.to_string()));
                 return;
             }
             // An empty board closes without asking

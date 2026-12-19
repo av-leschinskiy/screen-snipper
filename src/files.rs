@@ -50,9 +50,10 @@ pub fn write_atomic(
 
 pub fn save_png(surface: &cairo::ImageSurface, path: &Path) -> std::io::Result<()> {
     write_atomic(path, |file| {
-        surface
-            .write_to_png(file)
-            .map_err(|e| std::io::Error::other(e.to_string()))
+        surface.write_to_png(file).map_err(|e| match e {
+            cairo::IoError::Io(e) => e,
+            cairo::IoError::Cairo(e) => std::io::Error::other(e),
+        })
     })
 }
 
