@@ -3,26 +3,22 @@ use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::path::PathBuf;
 
+use crate::color::Color;
 use crate::files::write_atomic;
 use crate::APP_NAME;
 
 /// Default window border color (#e8590c).
-fn default_border_color() -> [f32; 4] {
-    [
-        0xe8 as f32 / 255.0,
-        0x59 as f32 / 255.0,
-        0x0c as f32 / 255.0,
-        1.0,
-    ]
+fn default_border_color() -> Color {
+    Color::rgb8(0xe8, 0x59, 0x0c)
 }
 
 /// Settings kept between runs.
 #[derive(Serialize, Deserialize)]
 pub struct Config {
-    pub color: [f32; 4], // brush RGBA
-    pub width: f64,      // brush width
+    pub color: Color, // brush
+    pub width: f64,   // brush width
     #[serde(default = "default_border_color")]
-    pub border_color: [f32; 4], // window border RGBA
+    pub border_color: Color, // window border
 }
 
 impl Config {
@@ -30,7 +26,7 @@ impl Config {
     /// invisible brush: width must be positive, color components within 0..=1.
     fn sanitized(self) -> Self {
         let default = Self::default();
-        let color_ok = |c: &[f32; 4]| c.iter().all(|v| (0.0..=1.0).contains(v));
+        let color_ok = |c: &Color| c.is_valid();
         Self {
             color: Some(self.color).filter(color_ok).unwrap_or(default.color),
             width: Some(self.width)
@@ -46,7 +42,7 @@ impl Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            color: [1.0, 0.2, 0.2, 1.0],
+            color: Color::new(1.0, 0.2, 0.2, 1.0),
             width: 2.0,
             border_color: default_border_color(),
         }
@@ -89,9 +85,9 @@ mod tests {
     #[test]
     fn test_config_roundtrip_with_border_color() {
         let cfg = Config {
-            color: [0.1, 0.2, 0.3, 1.0],
+            color: Color::new(0.1, 0.2, 0.3, 1.0),
             width: 4.0,
-            border_color: [0.9, 0.35, 0.05, 1.0],
+            border_color: Color::new(0.9, 0.35, 0.05, 1.0),
         };
         let json = serde_json::to_string(&cfg).unwrap();
         let back: Config = serde_json::from_str(&json).unwrap();
@@ -106,7 +102,7 @@ mod tests {
         let cfg = serde_json::from_str::<Config>(json).unwrap().sanitized();
         assert_eq!(cfg.color, Config::default().color);
         assert_eq!(cfg.width, Config::default().width);
-        assert_eq!(cfg.border_color, [0.1, 0.2, 0.3, 1.0]);
+        assert_eq!(cfg.border_color, Color::new(0.1, 0.2, 0.3, 1.0));
     }
 
     #[test]

@@ -6,8 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::style::{
-    apply_border_color, border_palette, persist_config, rgba_from_arr, rgba_hex, rgba_to_arr,
-    COLOR_PALETTE, COLOR_POPOVER_BTN_SIZE,
+    apply_border_color, border_palette, persist_config, COLOR_PALETTE, COLOR_POPOVER_BTN_SIZE,
 };
 use super::{ActiveTool, EditorState};
 use crate::config::Config;
@@ -111,13 +110,13 @@ pub(super) fn build_header_menu(
         .column_spacing(6)
         .build();
 
-    for (i, rgba) in border_palette().enumerate() {
-        let btn = color_button(&rgba_hex(&rgba), &format!("screen-snipper-border-{i}"));
+    for (i, color) in border_palette().enumerate() {
+        let btn = color_button(&color.hex(), &format!("screen-snipper-border-{i}"));
 
         let border_css = border_css.clone();
         let popover = popover.downgrade();
         btn.connect_clicked(move |_| {
-            apply_border_color(rgba, &border_css);
+            apply_border_color(color, &border_css);
             if let Some(p) = popover.upgrade() {
                 p.popdown();
             }
@@ -143,8 +142,7 @@ pub(super) fn build_header_menu(
             let dialog = gtk::ColorDialog::new();
             dialog.set_title("Window Border Color");
             dialog.set_with_alpha(false);
-            let c = Config::load().border_color;
-            let initial = rgba_from_arr(c);
+            let initial = gtk::gdk::RGBA::from(Config::load().border_color);
             let border_css = border_css.clone();
             dialog.choose_rgba(
                 Some(&window),
@@ -152,7 +150,7 @@ pub(super) fn build_header_menu(
                 gio::Cancellable::NONE,
                 move |result| {
                     if let Ok(color) = result {
-                        apply_border_color(color, &border_css);
+                        apply_border_color(color.into(), &border_css);
                     }
                 },
             );
@@ -235,8 +233,7 @@ pub(super) fn build_bottom_bar(
     {
         let state = state.clone();
         swatch.set_draw_func(move |_, cr, w, h| {
-            let c = state.borrow().brush.color();
-            cr.set_source_rgba(c.red().into(), c.green().into(), c.blue().into(), 1.0);
+            state.borrow().brush.color().opaque().set_source(cr);
             cr.arc(
                 w as f64 / 2.0,
                 h as f64 / 2.0,
@@ -258,8 +255,7 @@ pub(super) fn build_bottom_bar(
         let state = state.clone();
         width_preview.set_draw_func(move |_, cr, w, h| {
             let brush = &state.borrow().brush;
-            let c = brush.color();
-            cr.set_source_rgba(c.red().into(), c.green().into(), c.blue().into(), 1.0);
+            brush.color().opaque().set_source(cr);
             cr.set_line_width(brush.width().min(h as f64));
             cr.set_line_cap(cairo::LineCap::Round);
             let (y, r) = (h as f64 / 2.0, brush.width().min(h as f64) / 2.0);
@@ -284,16 +280,15 @@ pub(super) fn build_bottom_bar(
         .margin_bottom(6)
         .build();
 
-    for (name, c) in COLOR_PALETTE {
+    for &(name, color) in COLOR_PALETTE {
         let btn = color_button(name, &format!("screen-snipper-color-{name}"));
 
-        let color = rgba_from_arr(*c);
         let state = state.clone();
         let popover = popover.downgrade();
         let (swatch, width_preview) = (swatch.downgrade(), width_preview.downgrade());
         btn.connect_clicked(move |_| {
             state.borrow_mut().brush.set_color(color);
-            persist_config(|c| c.color = rgba_to_arr(&color));
+            persist_config(|c| c.color = color);
             for preview in [swatch.upgrade(), width_preview.upgrade()]
                 .into_iter()
                 .flatten()

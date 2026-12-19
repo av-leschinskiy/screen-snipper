@@ -399,7 +399,7 @@ impl EditorState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gdk4 as gdk;
+    use crate::color::Color;
 
     /// A 100×80 image with the brush tool, at 1:1.
     fn state() -> EditorState {
@@ -407,7 +407,7 @@ mod tests {
         EditorState::new(
             Document::new(image),
             PathBuf::from("/x/a.png"),
-            BrushTool::new(gdk::RGBA::new(1.0, 0.0, 0.0, 1.0), 2.0),
+            BrushTool::new(Color::new(1.0, 0.0, 0.0, 1.0), 2.0),
         )
     }
 

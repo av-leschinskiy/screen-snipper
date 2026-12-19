@@ -3,19 +3,20 @@ use gdk4 as gdk;
 use gtk4 as gtk;
 use std::cell::RefCell;
 
+use crate::color::Color;
 use crate::config::Config;
 
 // Window accent border width
 const WINDOW_BORDER_WIDTH: i32 = 3;
 // Palette button size
 pub(super) const COLOR_POPOVER_BTN_SIZE: i32 = 32;
-// Color palette (name for the CSS class and tooltip, RGBA)
-pub(super) const COLOR_PALETTE: &[(&str, [f32; 4])] = &[
-    ("Red", [1.0, 0.2, 0.2, 1.0]),
-    ("Green", [0.2, 0.8, 0.2, 1.0]),
-    ("Yellow", [1.0, 0.85, 0.0, 1.0]),
-    ("Blue", [0.3, 0.5, 1.0, 1.0]),
-    ("Pink", [1.0, 0.4, 1.0, 1.0]),
+// Color palette (name for the CSS class and tooltip, color)
+pub(super) const COLOR_PALETTE: &[(&str, Color)] = &[
+    ("Red", Color::new(1.0, 0.2, 0.2, 1.0)),
+    ("Green", Color::new(0.2, 0.8, 0.2, 1.0)),
+    ("Yellow", Color::new(1.0, 0.85, 0.0, 1.0)),
+    ("Blue", Color::new(0.3, 0.5, 1.0, 1.0)),
+    ("Pink", Color::new(1.0, 0.4, 1.0, 1.0)),
 ];
 
 // Window border palette (8 columns × 5 rows = 40 presets), row-major
@@ -62,29 +63,32 @@ const BORDER_PALETTE: &[(u8, u8, u8)] = &[
     (0x00, 0x00, 0x00),
 ];
 
-/// gdk::RGBA from a config array.
-pub(super) fn rgba_from_arr(c: [f32; 4]) -> gdk::RGBA {
-    gdk::RGBA::new(c[0], c[1], c[2], c[3])
+// GTK's color dialog takes and returns gdk::RGBA
+impl From<Color> for gdk::RGBA {
+    fn from(c: Color) -> Self {
+        gdk::RGBA::new(c.r, c.g, c.b, c.a)
+    }
 }
 
-/// Converts gdk::RGBA into a config array.
-pub(super) fn rgba_to_arr(c: &gdk::RGBA) -> [f32; 4] {
-    [c.red(), c.green(), c.blue(), c.alpha()]
+impl From<gdk::RGBA> for Color {
+    fn from(c: gdk::RGBA) -> Self {
+        Color::new(c.red(), c.green(), c.blue(), c.alpha())
+    }
 }
 
 /// CSS rule of the window accent border for the given color.
-fn window_border_css(color: &gdk::RGBA) -> String {
+fn window_border_css(color: Color) -> String {
     format!(
         "window.screen-snipper-bordered {{ border: {}px solid {}; }}",
         WINDOW_BORDER_WIDTH,
-        rgba_css(color),
+        color.css(),
     )
 }
 
 /// Applies the chosen border color: repaints the windows, saves the config.
-pub(super) fn apply_border_color(color: gdk::RGBA, border_css: &gtk::CssProvider) {
-    border_css.load_from_string(&window_border_css(&color));
-    persist_config(|c| c.border_color = rgba_to_arr(&color));
+pub(super) fn apply_border_color(color: Color, border_css: &gtk::CssProvider) {
+    border_css.load_from_string(&window_border_css(color));
+    persist_config(|c| c.border_color = color);
 }
 
 /// Changes one setting in the config. Writing a whole in-memory copy is not an option:
@@ -105,7 +109,7 @@ thread_local! {
 
 /// Registers (once per process) the CSS of the palette presets and window border;
 /// returns the border provider for repainting.
-pub(super) fn shared_css(border_color: &gdk::RGBA) -> gtk::CssProvider {
+pub(super) fn shared_css(border_color: Color) -> gtk::CssProvider {
     if let Some(provider) = BORDER_CSS.with_borrow(|p| p.clone()) {
         return provider;
     }
@@ -119,18 +123,17 @@ pub(super) fn shared_css(border_color: &gdk::RGBA) -> gtk::CssProvider {
     };
 
     let mut palette = String::new();
-    for (name, c) in COLOR_PALETTE {
-        let rgba = rgba_from_arr(*c);
+    for &(name, color) in COLOR_PALETTE {
         palette += &color_button_css(
             &format!("button.screen-snipper-color-{name}"),
-            &rgba,
+            color,
             COLOR_POPOVER_BTN_SIZE,
         );
     }
-    for (i, rgba) in border_palette().enumerate() {
+    for (i, color) in border_palette().enumerate() {
         palette += &color_button_css(
             &format!("button.screen-snipper-border-{i}"),
-            &rgba,
+            color,
             COLOR_POPOVER_BTN_SIZE,
         );
     }
@@ -145,39 +148,15 @@ pub(super) fn shared_css(border_color: &gdk::RGBA) -> gtk::CssProvider {
     border_css
 }
 
-pub(super) fn border_palette() -> impl Iterator<Item = gdk::RGBA> {
-    BORDER_PALETTE.iter().map(|(r, g, b)| {
-        gdk::RGBA::new(*r as f32 / 255.0, *g as f32 / 255.0, *b as f32 / 255.0, 1.0)
-    })
+pub(super) fn border_palette() -> impl Iterator<Item = Color> {
+    BORDER_PALETTE.iter().map(|&(r, g, b)| Color::rgb8(r, g, b))
 }
 
-/// Color as #rrggbb — the name of a border preset.
-pub(super) fn rgba_hex(c: &gdk::RGBA) -> String {
-    let byte = |v: f32| (v * 255.0).round() as u8;
-    format!(
-        "#{:02x}{:02x}{:02x}",
-        byte(c.red()),
-        byte(c.green()),
-        byte(c.blue())
-    )
-}
-
-/// Builds an rgba(r,g,b,a) CSS fragment from gdk::RGBA.
-fn rgba_css(c: &gdk::RGBA) -> String {
-    format!(
-        "rgba({},{},{},{})",
-        (c.red() * 255.0) as u8,
-        (c.green() * 255.0) as u8,
-        (c.blue() * 255.0) as u8,
-        c.alpha(),
-    )
-}
-
-fn color_button_css(class: &str, rgba: &gdk::RGBA, size: i32) -> String {
+fn color_button_css(class: &str, color: Color, size: i32) -> String {
     format!(
         "{} {{ background: {}; border-radius: 4px; min-width: {}px; min-height: {}px; padding: 0; }}",
         class,
-        rgba_css(rgba),
+        color.css(),
         size, size,
     )
 }

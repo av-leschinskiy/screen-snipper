@@ -1,7 +1,6 @@
 //! Rectangle: an outline from the press point to the release point.
-use gdk4 as gdk;
-
 use super::RectAnnotation;
+use crate::color::Color;
 use crate::geometry::{Point, Rect};
 
 /// Rectangle tool state.
@@ -44,19 +43,19 @@ impl RectTool {
         (area.w >= MIN_RECT_SIZE && area.h >= MIN_RECT_SIZE).then_some(area)
     }
 
-    pub fn release(&mut self, color: gdk::RGBA, line_width: f64) -> Option<RectAnnotation> {
+    pub fn release(&mut self, color: Color, line_width: f64) -> Option<RectAnnotation> {
         let area = self.release_bounds()?;
         Some(outlined(area, color, line_width))
     }
 
     /// Preview of the current rectangle while dragging.
-    pub fn current_rect(&self, color: gdk::RGBA, line_width: f64) -> Option<RectAnnotation> {
+    pub fn current_rect(&self, color: Color, line_width: f64) -> Option<RectAnnotation> {
         let area = Rect::from_corners(self.start?, self.current?);
         Some(outlined(area, color, line_width))
     }
 }
 
-fn outlined(area: Rect, color: gdk::RGBA, line_width: f64) -> RectAnnotation {
+fn outlined(area: Rect, color: Color, line_width: f64) -> RectAnnotation {
     RectAnnotation {
         x: area.x,
         y: area.y,
@@ -74,7 +73,7 @@ mod tests {
     #[test]
     fn test_rect_lifecycle() {
         let mut tool = RectTool::new();
-        let color = gdk::RGBA::new(1.0, 0.0, 0.0, 1.0);
+        let color = Color::new(1.0, 0.0, 0.0, 1.0);
         tool.press(10.0, 20.0);
         tool.motion(50.0, 60.0);
         let rect = tool.release(color, 2.0).unwrap();
@@ -87,7 +86,7 @@ mod tests {
     #[test]
     fn test_rect_reverse_direction() {
         let mut tool = RectTool::new();
-        let color = gdk::RGBA::new(1.0, 0.0, 0.0, 1.0);
+        let color = Color::new(1.0, 0.0, 0.0, 1.0);
         tool.press(50.0, 60.0);
         tool.motion(10.0, 20.0);
         let rect = tool.release(color, 2.0).unwrap();
@@ -101,7 +100,7 @@ mod tests {
     fn test_rect_cancel_drops_rect() {
         let mut tool = RectTool::new();
         tool.press(10.0, 20.0);
-        let color = gdk::RGBA::new(1.0, 0.0, 0.0, 1.0);
+        let color = Color::new(1.0, 0.0, 0.0, 1.0);
         tool.motion(50.0, 60.0);
         assert!(tool.current_rect(color, 2.0).is_some());
         tool.cancel();
@@ -114,15 +113,13 @@ mod tests {
         let mut tool = RectTool::new();
         tool.press(10.0, 20.0);
         tool.motion(100.0, 20.5);
-        assert!(tool
-            .release(gdk::RGBA::new(1.0, 0.0, 0.0, 1.0), 2.0)
-            .is_none());
+        assert!(tool.release(Color::new(1.0, 0.0, 0.0, 1.0), 2.0).is_none());
     }
 
     #[test]
     fn test_rect_click_without_drag_returns_none() {
         let mut tool = RectTool::new();
-        let color = gdk::RGBA::new(1.0, 0.0, 0.0, 1.0);
+        let color = Color::new(1.0, 0.0, 0.0, 1.0);
         tool.press(10.0, 20.0);
         let rect = tool.release(color, 2.0);
         assert!(rect.is_none());
