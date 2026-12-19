@@ -115,4 +115,29 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"via link");
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    #[test]
+    fn test_save_png_works_on_another_thread() {
+        let dir = std::env::temp_dir().join(format!("ss-png-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.png");
+        let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 3, 2).unwrap();
+        let cr = cairo::Context::new(&surface).unwrap();
+        cr.set_source_rgb(0.0, 1.0, 0.0);
+        cr.paint().unwrap();
+        drop(cr);
+        // The pixels alone can cross threads, the way the editor saves
+        let pixels = surface.take_data().unwrap();
+        let to = path.clone();
+        std::thread::spawn(move || save_png(&pixels.into_inner(), &to))
+            .join()
+            .unwrap()
+            .unwrap();
+        let mut back =
+            cairo::ImageSurface::create_from_png(&mut std::fs::File::open(&path).unwrap()).unwrap();
+        assert_eq!((back.width(), back.height()), (3, 2));
+        // Little-endian pixel: [B, G, R, _]
+        assert_eq!(back.data().unwrap()[..3], [0, 255, 0]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

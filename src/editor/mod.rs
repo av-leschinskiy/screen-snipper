@@ -154,6 +154,8 @@ pub fn open_editor(
         text_popover: text_popover.downgrade(),
         scroller: scroller.downgrade(),
         copies: Rc::new(std::cell::Cell::new(0)),
+        saving: Rc::default(),
+        closing: Rc::default(),
     };
 
     // === Handlers ===
@@ -636,8 +638,8 @@ fn connect_add_to_board(editor: &Editor, board_btn: &gtk::Button, app: &libadwai
     });
 }
 
-/// Autosave on close. If saving fails the window stays open, otherwise the drawing
-/// would be lost silently.
+/// Autosave on close. The window hides at once and goes away when the file is written.
+/// If saving fails the window comes back, otherwise the drawing would be lost silently.
 fn connect_autosave(editor: &Editor, window: &libadwaita::ApplicationWindow) {
     let editor = editor.clone();
     window.connect_close_request(move |win| {
@@ -645,13 +647,30 @@ fn connect_autosave(editor: &Editor, window: &libadwaita::ApplicationWindow) {
         if !editor.state.borrow().doc.is_dirty() {
             return glib::Propagation::Proceed;
         }
-        match editor.save() {
-            Ok(()) => glib::Propagation::Proceed,
-            Err(e) => {
-                confirm_close_unsaved(win, &editor.state, &e);
-                glib::Propagation::Stop
+        // A second request while the first one is saving has nothing to add
+        if !editor.closing.replace(true) {
+            // Hidden, the window still keeps the application running. A stroke in
+            // progress stops the save at once, so the window stays for the dialog
+            if !editor.state.borrow().is_drawing() {
+                win.set_visible(false);
             }
+            let (editor, win) = (editor.clone(), win.downgrade());
+            glib::spawn_future_local(async move {
+                let saved = editor.save().await;
+                editor.closing.set(false);
+                let Some(win) = win.upgrade() else {
+                    return;
+                };
+                match saved {
+                    Ok(()) => win.destroy(),
+                    Err(e) => {
+                        win.present();
+                        confirm_close_unsaved(&win, &editor.state, &e);
+                    }
+                }
+            });
         }
+        glib::Propagation::Stop
     });
 }
 
@@ -752,6 +771,11 @@ struct Editor {
     scroller: glib::WeakRef<gtk::ScrolledWindow>,
     // Successful copies so far: only the latest one's timer restores the label
     copies: Rc<std::cell::Cell<u32>>,
+    // Held by the save in progress: saves take turns, so an earlier picture never
+    // lands in the file after a later one
+    saving: Rc<tokio::sync::Mutex<()>>,
+    // The window is hidden while its drawing is saved before it closes
+    closing: Rc<std::cell::Cell<bool>>,
 }
 
 impl Editor {
@@ -796,14 +820,25 @@ impl Editor {
                 }
                 st.delete_selected();
             }
-            Action::Save => match self.save() {
-                Ok(()) => self.toast("Saved"),
-                Err(e) => self.toast(&format!("Couldn't save: {e}")),
-            },
+            Action::Save => {
+                let editor = self.clone();
+                glib::spawn_future_local(async move {
+                    match editor.save().await {
+                        Ok(()) => editor.toast("Saved"),
+                        Err(e) => editor.toast(&format!("Couldn't save: {e}")),
+                    }
+                    // The title loses its unsaved mark
+                    editor.sync();
+                });
+            }
             Action::SendToTelegram(app) => {
-                if let Err(e) = self.send_to_telegram(&app) {
-                    self.toast(&format!("Couldn't send to Telegram: {e}"));
-                }
+                let editor = self.clone();
+                glib::spawn_future_local(async move {
+                    if let Err(e) = editor.send_to_telegram(&app).await {
+                        editor.toast(&format!("Couldn't send to Telegram: {e}"));
+                    }
+                    editor.sync();
+                });
             }
         }
         self.sync();
@@ -865,26 +900,36 @@ impl Editor {
         Ok(())
     }
 
-    /// Saves the screenshot with the drawing to its file.
-    fn save(&self) -> Result<()> {
+    /// Saves the screenshot with the drawing to its file. The picture is drawn here;
+    /// encoding and writing the PNG, the slow part, run on a worker thread, so the
+    /// windows stay responsive.
+    async fn save(&self) -> Result<()> {
+        let _turn = self.saving.lock().await;
         self.finish_text();
-        let mut st = self.state.borrow_mut();
-        // An unfinished stroke would not reach the file
-        if st.is_drawing() {
-            return Err(Error::Message("release the mouse button first"));
-        }
-        let surface = st.doc.render()?;
-        files::save_png(&surface, &st.file_path)?;
-        st.doc.mark_clean();
+        let (pixels, path, revision) = {
+            let st = self.state.borrow();
+            // An unfinished stroke would not reach the file
+            if st.is_drawing() {
+                return Err(Error::Message("release the mouse button first"));
+            }
+            // Only the pixels can cross to another thread
+            let pixels = st.doc.render()?.take_data()?;
+            (pixels, st.file_path.clone(), st.doc.revision())
+        };
+        gio::spawn_blocking(move || files::save_png(&pixels.into_inner(), &path))
+            .await
+            .map_err(|_| Error::Message("the save stopped unexpectedly"))??;
+        self.state.borrow_mut().doc.mark_saved(revision);
         Ok(())
     }
 
     /// Opens Telegram's chat picker with the screenshot file. Telegram reads the file
     /// itself, so the drawing is saved into it first.
-    fn send_to_telegram(&self, app: &gio::DesktopAppInfo) -> Result<()> {
+    async fn send_to_telegram(&self, app: &gio::DesktopAppInfo) -> Result<()> {
         self.finish_text();
-        if self.state.borrow().doc.is_dirty() {
-            self.save()?;
+        let unsaved = self.state.borrow().doc.is_dirty();
+        if unsaved {
+            self.save().await?;
         }
         let file = gio::File::for_path(&self.state.borrow().file_path);
         // A launch with only local files is a "send files" launch for Telegram; the
