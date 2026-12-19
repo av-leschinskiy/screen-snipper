@@ -125,14 +125,6 @@ pub struct TextAnnotation {
     pub size: f64,
 }
 
-impl TextAnnotation {
-    /// Font size for a line width: the width picker sets the text size too,
-    /// so the text matches the marks drawn with it.
-    pub fn size_for_width(line_width: f64) -> f64 {
-        12.0 + line_width * 3.0
-    }
-}
-
 /// Halo around the letters: dark around light colors, white around the rest —
 /// the text stays readable on any part of the screenshot.
 fn halo_color(color: Color) -> Color {
@@ -145,6 +137,12 @@ fn halo_color(color: Color) -> Color {
 }
 
 impl TextAnnotation {
+    /// Font size for a line width: the width picker sets the text size too,
+    /// so the text matches the marks drawn with it.
+    pub fn size_for_width(line_width: f64) -> f64 {
+        12.0 + line_width * 3.0
+    }
+
     /// Laid out text and its top edge: the first line is centered on y.
     fn layout(&self, layout: pango::Layout) -> (pango::Layout, f64) {
         let mut font = pango::FontDescription::from_string("Sans Bold");
