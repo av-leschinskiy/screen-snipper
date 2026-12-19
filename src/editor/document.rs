@@ -1,5 +1,7 @@
 //! Screenshot with a drawing, without GTK: annotations, their later changes and crops,
 //! undo/redo history, unsaved-changes mark and the final image.
+use std::cell::RefCell;
+
 use crate::tools::{Annotation, AnnotationItem};
 
 /// The kept part of the original screenshot, in its pixels. Annotations stay in
@@ -38,6 +40,14 @@ pub struct Document {
     redo_stack: Vec<Edit>,
     // The drawing changed since it was last saved to the file
     dirty: bool,
+    // The picture as the screen last showed it, see `paint_except`
+    flat: RefCell<Option<Flat>>,
+}
+
+/// The cropped screenshot and its marks in one surface, without the mark `skip`.
+struct Flat {
+    skip: Option<usize>,
+    surface: cairo::ImageSurface,
 }
 
 impl Document {
@@ -47,6 +57,7 @@ impl Document {
             history: Vec::new(),
             redo_stack: Vec::new(),
             dirty: false,
+            flat: RefCell::new(None),
         }
     }
 
@@ -124,15 +135,25 @@ impl Document {
     fn push(&mut self, edit: Edit) {
         self.redo_stack.clear();
         self.history.push(edit);
-        self.dirty = true;
+        self.changed();
     }
 
     pub fn undo(&mut self) {
-        self.dirty |= move_last(&mut self.history, &mut self.redo_stack);
+        if move_last(&mut self.history, &mut self.redo_stack) {
+            self.changed();
+        }
     }
 
     pub fn redo(&mut self) {
-        self.dirty |= move_last(&mut self.redo_stack, &mut self.history);
+        if move_last(&mut self.redo_stack, &mut self.history) {
+            self.changed();
+        }
+    }
+
+    /// The history changed: the file and the flattened picture are out of date.
+    fn changed(&mut self) {
+        self.dirty = true;
+        self.flat.take();
     }
 
     pub fn can_undo(&self) -> bool {
@@ -152,17 +173,64 @@ impl Document {
         self.dirty = false;
     }
 
-    /// Paints the cropped screenshot with annotations; (0, 0) is the crop corner, 1:1.
-    /// Drawing errors accumulate in the context — without a status check the result
-    /// could silently lose part of the drawing.
-    pub fn paint(&self, cr: &cairo::Context) -> Result<(), cairo::Error> {
-        self.paint_except(cr, None, false)
+    /// Paints the cropped screenshot with annotations for the screen; (0, 0) is the crop
+    /// corner, 1:1. Leaves out one annotation: the window draws it itself while it is
+    /// being moved or retyped. `pixelated` — the screenshot is enlarged on screen and
+    /// shows its pixels instead of blurring them.
+    ///
+    /// Not enlarged, the marks come from one surface kept until the drawing changes, so
+    /// a redraw costs the same however many marks there are. Enlarged, they are drawn
+    /// as shapes every time and stay sharp.
+    pub fn paint_except(
+        &self,
+        cr: &cairo::Context,
+        skip: Option<usize>,
+        pixelated: bool,
+    ) -> Result<(), cairo::Error> {
+        if pixelated || !self.has_marks_except(skip) {
+            // No use for an image-sized surface here: don't keep one
+            self.flat.take();
+            return self.paint_shapes(cr, skip, pixelated);
+        }
+        let flat = self.flattened(skip)?;
+        cr.save()?;
+        cr.set_source_surface(&flat, 0.0, 0.0)?;
+        cr.paint()?;
+        cr.restore()?;
+        cr.status()
     }
 
-    /// Paints like `paint`, leaving out one annotation: the window draws it itself
-    /// while it is being moved or retyped. `pixelated` — the screenshot is enlarged
-    /// on screen and shows its pixels instead of blurring them.
-    pub fn paint_except(
+    fn has_marks_except(&self, skip: Option<usize>) -> bool {
+        (0..self.history.len()).any(|id| Some(id) != skip && self.annotation(id).is_some())
+    }
+
+    /// The kept flattened picture; drawn anew after a change or for another `skip`.
+    fn flattened(&self, skip: Option<usize>) -> Result<cairo::ImageSurface, cairo::Error> {
+        let mut flat = self.flat.borrow_mut();
+        if let Some(flat) = flat.as_ref().filter(|flat| flat.skip == skip) {
+            return Ok(flat.surface.clone());
+        }
+        let surface = self.flatten(skip)?;
+        *flat = Some(Flat {
+            skip,
+            surface: surface.clone(),
+        });
+        Ok(surface)
+    }
+
+    /// A new surface with the cropped screenshot and its marks.
+    fn flatten(&self, skip: Option<usize>) -> Result<cairo::ImageSurface, cairo::Error> {
+        let crop = self.crop();
+        let result = cairo::ImageSurface::create(cairo::Format::ARgb32, crop.width, crop.height)?;
+        let cr = cairo::Context::new(&result)?;
+        self.paint_shapes(&cr, skip, false)?;
+        drop(cr);
+        Ok(result)
+    }
+
+    /// Draws the screenshot and every mark as a shape. Drawing errors accumulate in the
+    /// context — without a status check the result could silently lose part of the drawing.
+    fn paint_shapes(
         &self,
         cr: &cairo::Context,
         skip: Option<usize>,
@@ -189,13 +257,9 @@ impl Document {
     }
 
     /// Final image: the cropped screenshot with the drawing.
+    /// Always drawn anew, so the file never depends on what the screen kept.
     pub fn render(&self) -> Result<cairo::ImageSurface, cairo::Error> {
-        let crop = self.crop();
-        let result = cairo::ImageSurface::create(cairo::Format::ARgb32, crop.width, crop.height)?;
-        let cr = cairo::Context::new(&result)?;
-        self.paint(&cr)?;
-        drop(cr);
-        Ok(result)
+        self.flatten(None)
     }
 }
 
@@ -414,5 +478,95 @@ mod tests {
         doc.paint_except(&cr, Some(id), false).unwrap();
         drop(cr);
         assert_eq!(pixel(&mut out, 2, 4), [255, 255, 255, 255]);
+    }
+
+    /// What the screen shows at 1:1: `paint_except` on a surface of the crop's size.
+    fn screen(doc: &Document, skip: Option<usize>, pixelated: bool) -> Vec<u8> {
+        let crop = doc.crop();
+        let s =
+            cairo::ImageSurface::create(cairo::Format::ARgb32, crop.width, crop.height).unwrap();
+        let cr = cairo::Context::new(&s).unwrap();
+        doc.paint_except(&cr, skip, pixelated).unwrap();
+        drop(cr);
+        bytes(&s)
+    }
+
+    fn bytes(s: &cairo::ImageSurface) -> Vec<u8> {
+        let mut out = Vec::new();
+        s.with_data(|data| out.extend_from_slice(data)).unwrap();
+        out
+    }
+
+    #[test]
+    fn test_screen_shows_what_render_saves_after_every_change() {
+        let mut doc = Document::new(white(10, 10));
+        let same = |doc: &Document| screen(doc, None, false) == bytes(&doc.render().unwrap());
+        assert!(same(&doc));
+        let id = doc.add(rect(2.0));
+        assert!(same(&doc));
+        // A second redraw comes from the kept picture
+        assert!(same(&doc));
+        doc.add(rect(4.0));
+        assert!(same(&doc));
+        doc.change(id, Some(rect(1.0)));
+        assert!(same(&doc));
+        doc.crop_to(1.0, 1.0, 8.0, 8.0);
+        assert!(same(&doc));
+        doc.undo();
+        assert!(same(&doc));
+        doc.redo();
+        assert!(same(&doc));
+    }
+
+    #[test]
+    fn test_screen_leaves_out_the_hidden_mark() {
+        let mut doc = Document::new(white(10, 10));
+        doc.add(rect(1.0));
+        let moved = doc.add(rect(5.0));
+        let all = screen(&doc, None, false);
+        let without = screen(&doc, Some(moved), false);
+        assert_ne!(all, without);
+        // The same as if the mark was never drawn
+        doc.undo();
+        assert_eq!(without, screen(&doc, None, false));
+        // Back to all marks: the picture kept for the hidden mark is not reused
+        doc.redo();
+        assert_eq!(all, screen(&doc, None, false));
+    }
+
+    #[test]
+    fn test_flat_picture_is_kept_only_while_it_is_used() {
+        let kept = |doc: &Document| doc.flat.borrow().as_ref().map(|flat| flat.surface.clone());
+        let mut doc = Document::new(white(10, 10));
+        // Nothing to flatten without marks
+        screen(&doc, None, false);
+        assert!(kept(&doc).is_none());
+        let id = doc.add(rect(2.0));
+        screen(&doc, None, false);
+        let first = kept(&doc).unwrap();
+        // The next redraw reuses the surface
+        screen(&doc, None, false);
+        assert_eq!(kept(&doc).unwrap().to_raw_none(), first.to_raw_none());
+        // The only mark is hidden: again nothing to flatten
+        screen(&doc, Some(id), false);
+        assert!(kept(&doc).is_none());
+        // A change drops it
+        screen(&doc, None, false);
+        doc.add(rect(4.0));
+        assert!(kept(&doc).is_none());
+        // Enlarged, the marks are drawn as shapes
+        screen(&doc, None, false);
+        screen(&doc, None, true);
+        assert!(kept(&doc).is_none());
+    }
+
+    #[test]
+    fn test_render_gives_a_surface_of_its_own() {
+        let mut doc = Document::new(white(10, 10));
+        doc.add(rect(2.0));
+        screen(&doc, None, false);
+        let mut out = doc.render().unwrap();
+        // Exclusive access fails on a surface shared with the kept picture
+        assert!(out.data().is_ok());
     }
 }
