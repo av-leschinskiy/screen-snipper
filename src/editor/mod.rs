@@ -18,6 +18,7 @@ use std::rc::Rc;
 
 use crate::clipboard;
 use crate::config::Config;
+use crate::error::{Context, Error, Result};
 use crate::geometry::{Point, Rect};
 use crate::tools::brush::BrushTool;
 use crate::tools::{Annotation, AnnotationItem};
@@ -42,6 +43,8 @@ const MOUSE_FORWARD: u32 = 9;
 const TELEGRAM_DESKTOP_ID: &str = "org.telegram.desktop.desktop";
 // Its icon is a full-color app icon: at the usual 16 px it is hard to make out
 const TELEGRAM_ICON_SIZE: i32 = 22;
+// An action that outlived its window has nowhere to work
+const WINDOW_CLOSED: Error = Error::Message("window closed");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EditorOptions {
@@ -65,13 +68,11 @@ pub fn open_editor(
     app: &libadwaita::Application,
     path: PathBuf,
     options: EditorOptions,
-) -> Result<(), String> {
-    let surface = std::fs::File::open(&path)
-        .map_err(|e| format!("Couldn't open {}: {e}", path.display()))
-        .and_then(|mut file| {
-            cairo::ImageSurface::create_from_png(&mut file)
-                .map_err(|e| format!("Couldn't read PNG {}: {e}", path.display()))
-        })?;
+) -> Result<()> {
+    let mut file =
+        std::fs::File::open(&path).context(format_args!("Couldn't open {}", path.display()))?;
+    let surface = cairo::ImageSurface::create_from_png(&mut file)
+        .context(format_args!("Couldn't read PNG {}", path.display()))?;
     let (img_w, img_h) = (surface.width(), surface.height());
 
     let cfg = Config::load();
@@ -669,7 +670,7 @@ fn smallest_monitor() -> Option<(i32, i32)> {
 fn confirm_close_unsaved(
     window: &libadwaita::ApplicationWindow,
     state: &Rc<RefCell<EditorState>>,
-    error: &str,
+    error: &Error,
 ) {
     let dialog = libadwaita::AlertDialog::new(
         Some("Couldn't Save Drawing"),
@@ -845,17 +846,7 @@ impl Editor {
 
     /// Copies the screenshot with the drawing; false if it couldn't, with a toast.
     fn copy(&self) -> bool {
-        let copied = self
-            .state
-            .borrow()
-            .doc
-            .render()
-            .map_err(|e| e.to_string())
-            .and_then(|surface| {
-                let window = self.window.upgrade().ok_or("window closed")?;
-                clipboard::copy_surface(&surface, &window.clipboard()).map_err(|e| e.to_string())
-            });
-        match copied {
+        match self.copy_to_clipboard() {
             Ok(()) => {
                 self.show_copied();
                 true
@@ -867,23 +858,30 @@ impl Editor {
         }
     }
 
+    fn copy_to_clipboard(&self) -> Result<()> {
+        let surface = self.state.borrow().doc.render()?;
+        let window = self.window.upgrade().ok_or(WINDOW_CLOSED)?;
+        clipboard::copy_surface(&surface, &window.clipboard())?;
+        Ok(())
+    }
+
     /// Saves the screenshot with the drawing to its file.
-    fn save(&self) -> Result<(), String> {
+    fn save(&self) -> Result<()> {
         self.finish_text();
         let mut st = self.state.borrow_mut();
         // An unfinished stroke would not reach the file
         if st.is_drawing() {
-            return Err("release the mouse button first".to_string());
+            return Err(Error::Message("release the mouse button first"));
         }
-        let surface = st.doc.render().map_err(|e| e.to_string())?;
-        files::save_png(&surface, &st.file_path).map_err(|e| e.to_string())?;
+        let surface = st.doc.render()?;
+        files::save_png(&surface, &st.file_path)?;
         st.doc.mark_clean();
         Ok(())
     }
 
     /// Opens Telegram's chat picker with the screenshot file. Telegram reads the file
     /// itself, so the drawing is saved into it first.
-    fn send_to_telegram(&self, app: &gio::DesktopAppInfo) -> Result<(), String> {
+    fn send_to_telegram(&self, app: &gio::DesktopAppInfo) -> Result<()> {
         self.finish_text();
         if self.state.borrow().doc.is_dirty() {
             self.save()?;
@@ -891,12 +889,12 @@ impl Editor {
         let file = gio::File::for_path(&self.state.borrow().file_path);
         // A launch with only local files is a "send files" launch for Telegram; the
         // display's context hands it the activation token so its window gets focus
-        let window = self.window.upgrade().ok_or("window closed")?;
+        let window = self.window.upgrade().ok_or(WINDOW_CLOSED)?;
         app.launch(
             &[file],
             Some(&WidgetExt::display(&window).app_launch_context()),
-        )
-        .map_err(|e| e.to_string())
+        )?;
+        Ok(())
     }
 
     /// Ends typing: closing the popover adds the typed text to the document, so a

@@ -5,6 +5,7 @@ mod clipboard;
 mod color;
 mod config;
 mod editor;
+mod error;
 mod files;
 mod geometry;
 mod help;
