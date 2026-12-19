@@ -1398,7 +1398,6 @@ dependencies = [
  "chrono",
  "clap",
  "dirs",
- "gdk4",
  "gio",
  "gtk4",
  "include_dir",
@@ -1408,7 +1407,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "url",
 ]
 
 [[package]]

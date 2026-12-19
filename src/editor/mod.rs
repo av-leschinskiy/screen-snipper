@@ -6,8 +6,8 @@ mod panels;
 mod state;
 mod style;
 
-use gdk4 as gdk;
 use gtk4 as gtk;
+use gtk4::gdk;
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;

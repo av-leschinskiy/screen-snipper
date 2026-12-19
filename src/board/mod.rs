@@ -4,10 +4,9 @@ mod canvas;
 mod model;
 mod render;
 
-use gdk4 as gdk;
 use gtk4 as gtk;
 use gtk4::prelude::*;
-use gtk4::{gio, glib};
+use gtk4::{gdk, gio, glib};
 use libadwaita::prelude::*;
 use std::cell::RefCell;
 use std::path::PathBuf;

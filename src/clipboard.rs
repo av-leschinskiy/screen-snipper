@@ -1,8 +1,7 @@
 //! Images on the clipboard: cairo surfaces to textures and back without PNG encoding,
 //! and keeping the process alive while the clipboard holds our copy.
-use gdk4 as gdk;
 use gtk4::prelude::*;
-use gtk4::{gio, glib};
+use gtk4::{gdk, gio, glib};
 use std::cell::RefCell;
 
 /// Puts the image on the clipboard and keeps the app up while it stays there.
