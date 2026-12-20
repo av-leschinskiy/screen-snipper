@@ -68,7 +68,8 @@ there are unsaved changes.
 If the file can't be saved, the window comes back and offers to close without
 saving. To keep the drawing, copy it before closing.
 
-The menu at the top right shows the file in the file manager or copies its path.
+The menu at the top right saves the drawing, shows the file in the file manager
+or copies its path.
 
 The Telegram button at the bottom right saves the drawing and opens Telegram
 Desktop with the screenshot attached: pick a chat there and send it. The button
@@ -89,10 +90,11 @@ Closing a board that still has pieces asks before discarding them.
 
 ## Window border
 
-![The editor menu: Show in Files, Copy File Path, border colors and Help](images/menu.png)
+![The Window Border Color submenu: a grid of colors and Custom Color…](images/menu.png)
 
 The colored frame around the editor window tells it apart from the window you
-took the screenshot of. Pick its color in the menu at the top right.
+took the screenshot of. Pick its color under **Window Border Color** in the menu
+at the top right.
 
 ## Keyboard shortcuts
 

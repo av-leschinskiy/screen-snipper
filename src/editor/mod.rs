@@ -99,7 +99,7 @@ pub fn open_editor(
     let header = build_header(
         &window_title,
         &zoom_label,
-        &build_header_menu(state.clone(), &border_css, &window),
+        &build_header_menu(&border_css, &window),
     );
 
     // === Bottom bar ===
@@ -569,8 +569,9 @@ fn connect_history_buttons(window: &libadwaita::ApplicationWindow) {
     window.add_controller(history_buttons);
 }
 
-/// Window actions (`win.*`): the tool, undo/redo, copy, save, delete the live mark,
-/// zoom, and sending to Telegram when it is installed.
+/// Window actions (`win.*`): the tool, undo/redo, copy, save, showing the file and
+/// copying its path, delete the live mark, zoom, and sending to Telegram when it is
+/// installed.
 fn install_actions(
     editor: &Editor,
     window: &libadwaita::ApplicationWindow,
@@ -608,6 +609,8 @@ fn install_actions(
         ("copy", Action::Copy),
         ("copy-and-close", Action::CopyAndClose),
         ("save", Action::Save),
+        ("show-in-files", Action::ShowInFiles),
+        ("copy-path", Action::CopyPath),
         ("delete", Action::Delete),
         ("zoom-in", Action::ZoomIn),
         ("zoom-out", Action::ZoomOut),
@@ -764,6 +767,8 @@ enum Action {
     Copy,
     CopyAndClose,
     Save,
+    ShowInFiles,
+    CopyPath,
     Delete,
     ZoomIn,
     ZoomOut,
@@ -821,6 +826,18 @@ impl Editor {
                     if let Some(window) = self.window.upgrade() {
                         window.close();
                     }
+                }
+                return;
+            }
+            Action::ShowInFiles => {
+                self.show_in_files();
+                return;
+            }
+            Action::CopyPath => {
+                if let Some(window) = self.window.upgrade() {
+                    let path = self.state.borrow().file_path.to_string_lossy().into_owned();
+                    window.clipboard().set_text(&path);
+                    self.toast("File path copied");
                 }
                 return;
             }
@@ -894,6 +911,21 @@ impl Editor {
                 popover.popup();
             }
         }
+    }
+
+    /// Opens the file manager with the screenshot file selected.
+    fn show_in_files(&self) {
+        let file = gio::File::for_path(&self.state.borrow().file_path);
+        let editor = self.clone();
+        gtk::FileLauncher::new(Some(&file)).open_containing_folder(
+            self.window.upgrade().as_ref(),
+            gio::Cancellable::NONE,
+            move |result| {
+                if let Err(e) = result {
+                    editor.toast(&format!("Couldn't show the file: {e}"));
+                }
+            },
+        );
     }
 
     /// Copies the screenshot with the drawing; false if it couldn't, with a toast.
