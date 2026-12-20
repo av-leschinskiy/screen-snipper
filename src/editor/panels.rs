@@ -178,7 +178,7 @@ pub(super) fn build_bottom_bar(
         ActiveTool::Crop,
     ] {
         let (icon, tooltip) = match tool {
-            ActiveTool::Brush => ("screen-snipper-brush-symbolic", "Brush"),
+            ActiveTool::Brush => ("screen-snipper-pencil-symbolic", "Pencil"),
             ActiveTool::Rect => ("screen-snipper-rectangle-symbolic", "Rectangle"),
             ActiveTool::Text => ("screen-snipper-text-symbolic", "Text"),
             ActiveTool::Crop => ("screen-snipper-crop-symbolic", "Crop"),

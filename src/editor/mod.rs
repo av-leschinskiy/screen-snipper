@@ -30,7 +30,10 @@ use style::{shared_css, WINDOW_BORDER_WIDTH};
 
 // Opacity of the outline that separates the image from the canvas
 const IMAGE_OUTLINE_ALPHA: f64 = 0.25;
-// How long the Copy button says "Copied"
+// The Copy button, and the check mark it shows for a moment after copying
+const COPY_ICON: &str = "edit-copy-symbolic";
+const COPIED_ICON: &str = "object-select-symbolic";
+// How long the Copy button shows the check mark
 const COPIED_FEEDBACK: std::time::Duration = std::time::Duration::from_millis(1500);
 // Shade over the part of the image a crop will cut off
 const CROP_SHADE_ALPHA: f64 = 0.55;
@@ -104,19 +107,21 @@ pub fn open_editor(
 
     // === Bottom bar ===
     // The destination buttons are created here and laid out in the bottom bar
+    // Only the main action is spelled out. The rest are icons, which keeps the bar
+    // short: it sets the narrowest window, and a small screenshot should not open
+    // in a much wider one
     let copy_btn = gtk::Button::builder()
-        .label("Copy")
+        .icon_name(COPY_ICON)
         .tooltip_text("Copy the screenshot with the drawing (Ctrl+C)")
         .action_name("win.copy")
         .build();
+    copy_btn.update_property(&[gtk::accessible::Property::Label("Copy")]);
     let copy_close_btn = gtk::Button::builder()
         .label("Copy and Close")
         .tooltip_text("Copy the screenshot with the drawing and close the window (Ctrl+Shift+C)")
         .action_name("win.copy-and-close")
         .css_classes(["suggested-action"])
         .build();
-    // Icons alone keep the bar short: it sets the narrowest window, and a small
-    // screenshot should not open in a much wider one
     let board_btn = gtk::Button::builder()
         .icon_name("screen-snipper-board-symbolic")
         .tooltip_text("Add to Board: put the screenshot on the collage board and close this window")
@@ -1157,13 +1162,13 @@ impl Editor {
         let Some(btn) = self.copy_btn.upgrade() else {
             return;
         };
-        btn.set_label("Copied");
+        btn.set_icon_name(COPIED_ICON);
         let copy = self.copies.get() + 1;
         self.copies.set(copy);
         let (btn, copies) = (btn.downgrade(), self.copies.clone());
         glib::timeout_add_local_once(COPIED_FEEDBACK, move || {
             if let (Some(btn), true) = (btn.upgrade(), copies.get() == copy) {
-                btn.set_label("Copy");
+                btn.set_icon_name(COPY_ICON);
             }
         });
     }
