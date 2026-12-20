@@ -46,7 +46,9 @@ The package installs the entire `data/icons/hicolor/` directory.
   The output filename uses the value of `APP_ID` followed by `.png`.
 
 When you run `cargo run`, the application finds the icons in `data/icons` via
-`icon_search_candidates` in [src/main.rs](../../src/main.rs).
+`icon_search_candidates` in [src/main.rs](../../src/main.rs). These directories
+go ahead of the system icon paths, so a build run from the sources shows its own
+icons even when an installed version has icons with the same names.
 
 ### Installation
 

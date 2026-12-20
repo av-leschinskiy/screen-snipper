@@ -64,20 +64,23 @@ fn main() -> gtk4::glib::ExitCode {
         .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)
         .build();
 
-    // Register the app icon paths. System XDG paths
-    // (/usr/share/icons etc.) are already used by IconTheme by default;
-    // here we add paths for running from sources / a cargo build.
+    // Register the app icon paths. IconTheme searches the system XDG paths
+    // (/usr/share/icons etc.) by default. The application's own directories go
+    // ahead of them: a build run from the sources shows its own icons, not those
+    // of an installed version with the same names.
     app.connect_startup(|app| {
         editor::register_accels(app);
         board::register_accels(app);
         help::register(app);
         if let Some(display) = gtk::gdk::Display::default() {
             let theme = gtk::IconTheme::for_display(&display);
-            for candidate in icon_search_candidates() {
-                if candidate.is_dir() {
-                    theme.add_search_path(&candidate);
-                }
-            }
+            let mut paths: Vec<_> = icon_search_candidates()
+                .into_iter()
+                .filter(|candidate| candidate.is_dir())
+                .collect();
+            paths.extend(theme.search_path());
+            let paths: Vec<_> = paths.iter().map(std::path::PathBuf::as_path).collect();
+            theme.set_search_path(&paths);
         }
     });
 
