@@ -8,6 +8,8 @@ use crate::config::Config;
 
 // Window accent border width
 pub(super) const WINDOW_BORDER_WIDTH: i32 = 3;
+// A swatch brighter than this gets a black check mark, a darker one a white
+const LIGHT_SWATCH: f32 = 0.6;
 // Palette button size
 pub(super) const COLOR_POPOVER_BTN_SIZE: i32 = 32;
 // Color palette (name for the CSS class and tooltip, color)
@@ -153,10 +155,17 @@ pub(super) fn border_palette() -> impl Iterator<Item = Color> {
 }
 
 fn color_button_css(class: &str, color: Color, size: i32) -> String {
+    // The check mark of the current choice is drawn in the text color
+    let mark = if color.luminance() > LIGHT_SWATCH {
+        "black"
+    } else {
+        "white"
+    };
     format!(
-        "{} {{ background: {}; border-radius: 4px; min-width: {}px; min-height: {}px; padding: 0; }}",
+        "{} {{ background: {}; color: {}; border-radius: 4px; min-width: {}px; min-height: {}px; padding: 0; }}",
         class,
         color.css(),
+        mark,
         size, size,
     )
 }

@@ -9,12 +9,17 @@ use super::style::{
     apply_border_color, border_palette, persist_config, COLOR_PALETTE, COLOR_POPOVER_BTN_SIZE,
 };
 use super::{ActiveTool, EditorState};
+use crate::color::Color;
 use crate::config::Config;
 
 // Diameter of the current color swatch
 const COLOR_SWATCH_SIZE: i32 = 16;
 // Width preview line area (width, height)
 const WIDTH_PREVIEW_SIZE: (i32, i32) = (20, 12);
+// The sample line of a row in the width popover (width, height)
+const WIDTH_SAMPLE_SIZE: (i32, i32) = (32, 12);
+// The check mark of the choice in use
+const CURRENT_ICON: &str = "object-select-symbolic";
 // Bottom bar margins
 const BAR_MARGIN_H: i32 = 12;
 const BAR_MARGIN_V: i32 = 8;
@@ -31,13 +36,41 @@ const BORDER_GRID_COLS: usize = 8;
 /// Palette preset button: the color comes from its CSS class, the name is for the
 /// tooltip and screen readers, which can't see the color.
 fn color_button(name: &str, css_class: &str) -> gtk::Button {
+    // The check mark of the current choice: `mark_current` shows it
+    let check = gtk::Image::from_icon_name(CURRENT_ICON);
+    check.set_visible(false);
     let btn = gtk::Button::builder()
         .tooltip_text(name)
         .css_classes([css_class])
+        .child(&check)
         .build();
     btn.set_size_request(COLOR_POPOVER_BTN_SIZE, COLOR_POPOVER_BTN_SIZE);
     btn.update_property(&[gtk::accessible::Property::Label(name)]);
     btn
+}
+
+/// Shows the check mark on a palette button, or hides it.
+fn mark_current(button: &gtk::Widget, current: bool) {
+    if let Some(check) = button.first_child() {
+        check.set_visible(current);
+    }
+}
+
+/// Direct children of a container, in order.
+fn children(parent: &impl IsA<gtk::Widget>) -> impl Iterator<Item = gtk::Widget> {
+    std::iter::successors(parent.first_child(), |child| child.next_sibling())
+}
+
+/// A sample line of the given width across an area of `(w, h)`, no thicker than the area.
+fn draw_width_sample(cr: &cairo::Context, color: Color, line_width: f64, (w, h): (i32, i32)) {
+    let line_width = line_width.min(f64::from(h));
+    color.opaque().set_source(cr);
+    cr.set_line_width(line_width);
+    cr.set_line_cap(cairo::LineCap::Round);
+    let (y, r) = (f64::from(h) / 2.0, line_width / 2.0);
+    cr.move_to(r, y);
+    cr.line_to(f64::from(w) - r, y);
+    let _ = cr.stroke();
 }
 
 /// Header menu: the file actions, the window border color in a submenu, and help.
@@ -118,6 +151,18 @@ fn build_border_palette(
     }
 
     vbox.append(&grid);
+    {
+        let grid = grid.downgrade();
+        menu.connect_show(move |_| {
+            let Some(grid) = grid.upgrade() else {
+                return;
+            };
+            let current = Config::load().border_color;
+            for (button, color) in children(&grid).zip(border_palette()) {
+                mark_current(&button, color == current);
+            }
+        });
+    }
 
     // "Custom Color…" — native GtkColorDialog
     let custom_btn = gtk::Button::with_label("Custom Color…");
@@ -231,13 +276,7 @@ pub(super) fn build_bottom_bar(
         let state = state.clone();
         width_preview.set_draw_func(move |_, cr, w, h| {
             let brush = &state.borrow().brush;
-            brush.color().opaque().set_source(cr);
-            cr.set_line_width(brush.width().min(h as f64));
-            cr.set_line_cap(cairo::LineCap::Round);
-            let (y, r) = (h as f64 / 2.0, brush.width().min(h as f64) / 2.0);
-            cr.move_to(r, y);
-            cr.line_to(w as f64 - r, y);
-            let _ = cr.stroke();
+            draw_width_sample(cr, brush.color(), brush.width(), (w, h));
         });
     }
     let color_btn = gtk::MenuButton::builder()
@@ -278,6 +317,24 @@ pub(super) fn build_bottom_bar(
         color_grid.append(&btn);
     }
 
+    // Opening shows which color is in use and starts the keyboard there
+    {
+        let state = state.clone();
+        let color_grid = color_grid.downgrade();
+        popover.connect_show(move |_| {
+            let Some(color_grid) = color_grid.upgrade() else {
+                return;
+            };
+            let current = state.borrow().brush.color();
+            for (button, &(_, color)) in children(&color_grid).zip(COLOR_PALETTE) {
+                mark_current(&button, color == current);
+                if color == current {
+                    button.grab_focus();
+                }
+            }
+        });
+    }
+
     popover.set_child(Some(&color_grid));
     color_btn.set_popover(Some(&popover));
     mark_options.append(&color_btn);
@@ -305,11 +362,35 @@ pub(super) fn build_bottom_bar(
         .margin_bottom(6)
         .build();
 
-    for line_width in LINE_WIDTHS {
-        let label = format!("{}px", *line_width as i32);
-        let btn = gtk::Button::with_label(&label);
+    for &w in LINE_WIDTHS {
+        // A row: the line as it will be drawn, its width in numbers, and the check
+        // mark of the width in use
+        let sample = gtk::DrawingArea::builder()
+            .content_width(WIDTH_SAMPLE_SIZE.0)
+            .content_height(WIDTH_SAMPLE_SIZE.1)
+            .valign(gtk::Align::Center)
+            .build();
+        {
+            let state = state.clone();
+            sample.set_draw_func(move |_, cr, width, height| {
+                draw_width_sample(cr, state.borrow().brush.color(), w, (width, height));
+            });
+        }
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        row.append(&sample);
+        row.append(
+            &gtk::Label::builder()
+                .label(format!("{}px", w as i32))
+                .xalign(0.0)
+                .hexpand(true)
+                .build(),
+        );
+        row.append(&gtk::Image::from_icon_name(CURRENT_ICON));
+        let btn = gtk::Button::builder()
+            .child(&row)
+            .css_classes(["flat"])
+            .build();
 
-        let w = *line_width;
         let state = state.clone();
         let (width_label, width_preview) = (width_label.downgrade(), width_preview.downgrade());
         let width_popover = width_popover.downgrade();
@@ -327,6 +408,33 @@ pub(super) fn build_bottom_bar(
             }
         });
         width_box.append(&btn);
+    }
+
+    // Opening shows which width is in use, in the current color
+    {
+        let state = state.clone();
+        let width_box = width_box.downgrade();
+        width_popover.connect_show(move |_| {
+            let Some(width_box) = width_box.upgrade() else {
+                return;
+            };
+            let current = state.borrow().brush.width();
+            for (button, &w) in children(&width_box).zip(LINE_WIDTHS) {
+                let Some(row) = button.first_child() else {
+                    continue;
+                };
+                if let Some(sample) = row.first_child() {
+                    sample.queue_draw();
+                }
+                // Hidden, not removed: the rows keep one width
+                if let Some(check) = row.last_child() {
+                    check.set_opacity(if w == current { 1.0 } else { 0.0 });
+                }
+                if w == current {
+                    button.grab_focus();
+                }
+            }
+        });
     }
 
     width_popover.set_child(Some(&width_box));
