@@ -23,6 +23,8 @@ const BAR_MARGIN_V: i32 = 8;
 const GROUP_GAP: i32 = 16;
 // Available line widths
 const LINE_WIDTHS: &[f64] = &[1.0, 2.0, 4.0, 8.0];
+// The menu item that holds the border palette (its `custom` attribute)
+const BORDER_PALETTE_ITEM: &str = "border-palette";
 // Number of columns in the border palette grid
 const BORDER_GRID_COLS: usize = 8;
 
@@ -38,75 +40,60 @@ fn color_button(name: &str, css_class: &str) -> gtk::Button {
     btn
 }
 
-/// Header menu: copy the file path and the window border color (preset grid +
-/// native "Custom Color…" picker).
+/// Header menu: the file actions, the window border color in a submenu, and help.
+/// The items are actions, so the menu shows their shortcuts.
 pub(super) fn build_header_menu(
-    state: Rc<RefCell<EditorState>>,
     border_css: &gtk::CssProvider,
     window: &libadwaita::ApplicationWindow,
 ) -> gtk::MenuButton {
-    let menu_btn = gtk::MenuButton::builder()
+    let file = gio::Menu::new();
+    file.append(Some("Save"), Some("win.save"));
+    file.append(Some("Show in Files"), Some("win.show-in-files"));
+    file.append(Some("Copy File Path"), Some("win.copy-path"));
+
+    // The palette is a widget in a submenu: a color chosen once should not fill the menu
+    let palette_item = gio::MenuItem::new(None, None);
+    palette_item.set_attribute_value("custom", Some(&BORDER_PALETTE_ITEM.to_variant()));
+    let palette = gio::Menu::new();
+    palette.append_item(&palette_item);
+    let settings = gio::Menu::new();
+    settings.append_submenu(Some("Window Border Color"), &palette);
+
+    let help = gio::Menu::new();
+    help.append(Some("Help"), Some("app.help"));
+
+    let menu = gio::Menu::new();
+    for section in [&file, &settings, &help] {
+        menu.append_section(None, section);
+    }
+
+    let popover = gtk::PopoverMenu::from_model(Some(&menu));
+    popover.add_child(
+        &build_border_palette(border_css, window, &popover),
+        BORDER_PALETTE_ITEM,
+    );
+    gtk::MenuButton::builder()
         .icon_name("open-menu-symbolic")
         .tooltip_text("Main Menu")
-        .build();
+        .popover(&popover)
+        .build()
+}
 
-    let popover = gtk::Popover::new();
+/// Window border colors: the preset grid and the native "Custom Color…" picker.
+/// A choice closes the menu.
+fn build_border_palette(
+    border_css: &gtk::CssProvider,
+    window: &libadwaita::ApplicationWindow,
+    menu: &gtk::PopoverMenu,
+) -> gtk::Box {
     let vbox = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(8)
-        .margin_start(8)
-        .margin_end(8)
-        .margin_top(8)
-        .margin_bottom(8)
+        .margin_start(6)
+        .margin_end(6)
+        .margin_top(6)
+        .margin_bottom(6)
         .build();
-
-    let path_btn = gtk::Button::builder()
-        .label("Copy File Path")
-        .css_classes(["flat"])
-        .build();
-    {
-        let state = state.clone();
-        let popover = popover.downgrade();
-        path_btn.connect_clicked(move |btn| {
-            btn.clipboard()
-                .set_text(&state.borrow().file_path.to_string_lossy());
-            if let Some(p) = popover.upgrade() {
-                p.popdown();
-            }
-        });
-    }
-    let folder_btn = gtk::Button::builder()
-        .label("Show in Files")
-        .css_classes(["flat"])
-        .build();
-    {
-        let (state, popover, window) = (state.clone(), popover.downgrade(), window.downgrade());
-        folder_btn.connect_clicked(move |_| {
-            let file = gio::File::for_path(&state.borrow().file_path);
-            gtk::FileLauncher::new(Some(&file)).open_containing_folder(
-                window.upgrade().as_ref(),
-                gio::Cancellable::NONE,
-                |result| {
-                    if let Err(e) = result {
-                        eprintln!("Failed to show the file: {e}");
-                    }
-                },
-            );
-            if let Some(p) = popover.upgrade() {
-                p.popdown();
-            }
-        });
-    }
-    vbox.append(&folder_btn);
-    vbox.append(&path_btn);
-    vbox.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    vbox.append(
-        &gtk::Label::builder()
-            .label("Window Border Color")
-            .xalign(0.0)
-            .css_classes(["caption-heading", "dim-label"])
-            .build(),
-    );
 
     let grid = gtk::Grid::builder()
         .row_spacing(6)
@@ -117,11 +104,11 @@ pub(super) fn build_header_menu(
         let btn = color_button(&color.hex(), &format!("screen-snipper-border-{i}"));
 
         let border_css = border_css.clone();
-        let popover = popover.downgrade();
+        let menu = menu.downgrade();
         btn.connect_clicked(move |_| {
             apply_border_color(color, &border_css);
-            if let Some(p) = popover.upgrade() {
-                p.popdown();
+            if let Some(menu) = menu.upgrade() {
+                menu.popdown();
             }
         });
 
@@ -136,10 +123,10 @@ pub(super) fn build_header_menu(
     let custom_btn = gtk::Button::with_label("Custom Color…");
     {
         let border_css = border_css.clone();
-        let popover = popover.downgrade();
+        let menu = menu.downgrade();
         let window = window.downgrade();
         custom_btn.connect_clicked(move |_| {
-            let (Some(popover), Some(window)) = (popover.upgrade(), window.upgrade()) else {
+            let (Some(menu), Some(window)) = (menu.upgrade(), window.upgrade()) else {
                 return;
             };
             let dialog = gtk::ColorDialog::new();
@@ -157,31 +144,11 @@ pub(super) fn build_header_menu(
                     }
                 },
             );
-            popover.popdown();
+            menu.popdown();
         });
     }
     vbox.append(&custom_btn);
-    vbox.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    let help_btn = gtk::Button::builder()
-        .label("Help")
-        .tooltip_text("F1")
-        .action_name("app.help")
-        .css_classes(["flat"])
-        .build();
-    {
-        let popover = popover.downgrade();
-        help_btn.connect_clicked(move |_| {
-            if let Some(p) = popover.upgrade() {
-                p.popdown();
-            }
-        });
-    }
-    vbox.append(&help_btn);
-
-    popover.set_child(Some(&vbox));
-    menu_btn.set_popover(Some(&popover));
-
-    menu_btn
+    vbox
 }
 
 /// Bottom bar: the tools with their color and width on the left, where the picture
