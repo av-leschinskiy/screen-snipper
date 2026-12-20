@@ -20,7 +20,7 @@ it was taken — open it from there to start over if an edit went wrong.
 ![The editor with a frame and a pencil line drawn over a screenshot](images/editor.png)
 
 Pick the pencil or the rectangle at the bottom left, then a color and a line
-width next to them. Draw on the screenshot with the left mouse button; a click
+width next to them; a check mark shows the ones in use. Draw on the screenshot with the left mouse button; a click
 with the pencil leaves a dot, and holding Shift draws a straight line. When you
 release the button, the line is smoothed out. Drawing starts only on the screenshot itself — the
 grey area around it is ignored.
