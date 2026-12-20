@@ -70,7 +70,7 @@ saving. To keep the drawing, copy it before closing.
 
 The menu at the top right shows the file in the file manager or copies its path.
 
-The Telegram button at the top right saves the drawing and opens Telegram
+The Telegram button at the bottom right saves the drawing and opens Telegram
 Desktop with the screenshot attached: pick a chat there and send it. The button
 is shown only when Telegram Desktop is installed.
 
@@ -78,8 +78,8 @@ is shown only when Telegram Desktop is installed.
 
 ![The collage board with two pieces, one of them selected](images/board.png)
 
-**Add to Board** puts the screenshot with your drawing on the collage board and
-closes the editor. Images copied from other apps can be pasted on the board too.
+**Add to Board**, the button with two overlapping frames at the bottom right,
+puts the screenshot with your drawing on the collage board and closes the editor. Images copied from other apps can be pasted on the board too.
 
 Drag the pieces with the mouse: near another piece they snap to its edges and
 center. **Combine** merges everything into one screenshot with white margins and
