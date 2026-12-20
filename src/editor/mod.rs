@@ -100,11 +100,10 @@ pub fn open_editor(
         &window_title,
         &zoom_label,
         &build_header_menu(state.clone(), &border_css, &window),
-        telegram.as_ref(),
     );
 
     // === Bottom bar ===
-    // The file buttons are created here and laid out in the bottom bar
+    // The destination buttons are created here and laid out in the bottom bar
     let copy_btn = gtk::Button::builder()
         .label("Copy")
         .tooltip_text("Copy the screenshot with the drawing (Ctrl+C)")
@@ -116,16 +115,21 @@ pub fn open_editor(
         .action_name("win.copy-and-close")
         .css_classes(["suggested-action"])
         .build();
+    // Icons alone keep the bar short: it sets the narrowest window, and a small
+    // screenshot should not open in a much wider one
     let board_btn = gtk::Button::builder()
-        .child(
-            &libadwaita::ButtonContent::builder()
-                .icon_name("screen-snipper-board-symbolic")
-                .label("Add to Board")
-                .build(),
-        )
-        .tooltip_text("Put the screenshot on the collage board")
+        .icon_name("screen-snipper-board-symbolic")
+        .tooltip_text("Add to Board: put the screenshot on the collage board and close this window")
         .build();
-    let bottom_bar = build_bottom_bar(state.clone(), &board_btn, &copy_btn, &copy_close_btn);
+    board_btn.update_property(&[gtk::accessible::Property::Label("Add to Board")]);
+    let telegram_btn = telegram.as_ref().map(telegram_button);
+    let (bottom_bar, mark_options) = build_bottom_bar(
+        state.clone(),
+        &board_btn,
+        telegram_btn.as_ref(),
+        &copy_btn,
+        &copy_close_btn,
+    );
 
     // === Canvas ===
     let drawing_area = gtk::DrawingArea::new();
@@ -148,6 +152,7 @@ pub fn open_editor(
         zoom_label: zoom_label.downgrade(),
         toasts: toasts.downgrade(),
         copy_btn: copy_btn.downgrade(),
+        mark_options: mark_options.downgrade(),
         text_entry: text_entry.downgrade(),
         text_popover: text_popover.downgrade(),
         scroller: scroller.downgrade(),
@@ -215,14 +220,13 @@ fn window_chrome(header: &libadwaita::HeaderBar, bottom_bar: &gtk::Box) -> (i32,
     (border, header_h + bar_h + border)
 }
 
-/// Header bar: undo/redo on the left, the title in the middle, the zoom toggle,
-/// Telegram and the menu on the right. Buttons are bound to window actions:
+/// Header bar: undo/redo on the left, the title in the middle, the zoom toggle
+/// and the menu on the right. Buttons are bound to window actions:
 /// sensitivity and shortcuts (`register_accels`) belong to the action.
 fn build_header(
     window_title: &libadwaita::WindowTitle,
     zoom_label: &gtk::Label,
     menu: &gtk::MenuButton,
-    telegram: Option<&gio::DesktopAppInfo>,
 ) -> libadwaita::HeaderBar {
     let header = libadwaita::HeaderBar::new();
     header.set_title_widget(Some(window_title));
@@ -249,21 +253,23 @@ fn build_header(
             .action_name("win.actual-size")
             .build(),
     );
-    if let Some(app) = telegram {
-        let image = match app.icon() {
-            Some(icon) => gtk::Image::from_gicon(&icon),
-            None => gtk::Image::from_icon_name("document-send-symbolic"),
-        };
-        image.set_pixel_size(TELEGRAM_ICON_SIZE);
-        header.pack_end(
-            &gtk::Button::builder()
-                .child(&image)
-                .tooltip_text("Send to Telegram")
-                .action_name("win.send-to-telegram")
-                .build(),
-        );
-    }
     header
+}
+
+/// The Telegram button of the bottom bar, with Telegram Desktop's own icon.
+fn telegram_button(app: &gio::DesktopAppInfo) -> gtk::Button {
+    let image = match app.icon() {
+        Some(icon) => gtk::Image::from_gicon(&icon),
+        None => gtk::Image::from_icon_name("document-send-symbolic"),
+    };
+    image.set_pixel_size(TELEGRAM_ICON_SIZE);
+    let button = gtk::Button::builder()
+        .child(&image)
+        .tooltip_text("Send to Telegram")
+        .action_name("win.send-to-telegram")
+        .build();
+    button.update_property(&[gtk::accessible::Property::Label("Send to Telegram")]);
+    button
 }
 
 /// Text is typed in a popover at the click: the entry handles input methods
@@ -577,7 +583,7 @@ fn install_actions(
         &ActiveTool::Brush.name().to_variant(),
     );
     {
-        let state = editor.state.clone();
+        let editor = editor.clone();
         tool.connect_change_state(move |action, value| {
             let Some(next) = value
                 .and_then(|v| v.get::<String>())
@@ -585,8 +591,11 @@ fn install_actions(
             else {
                 return;
             };
-            if state.borrow_mut().set_tool(next) {
+            let switched = editor.state.borrow_mut().set_tool(next);
+            if switched {
                 action.set_state(&next.name().to_variant());
+                // The color and width follow the tool
+                editor.sync();
             }
         });
     }
@@ -773,6 +782,7 @@ struct Editor {
     zoom_label: glib::WeakRef<gtk::Label>,
     toasts: glib::WeakRef<libadwaita::ToastOverlay>,
     copy_btn: glib::WeakRef<gtk::Button>,
+    mark_options: glib::WeakRef<gtk::Box>,
     text_entry: glib::WeakRef<gtk::Entry>,
     text_popover: glib::WeakRef<gtk::Popover>,
     scroller: glib::WeakRef<gtk::ScrolledWindow>,
@@ -984,6 +994,10 @@ impl Editor {
             {
                 action.set_enabled(enabled);
             }
+        }
+        if let Some(options) = self.mark_options.upgrade() {
+            // Crop draws nothing, so the color and width have nothing to apply to
+            options.set_sensitive(st.active_tool != ActiveTool::Crop);
         }
         window.set_title(Some(&if st.doc.is_dirty() {
             format!("{} •", self.filename)

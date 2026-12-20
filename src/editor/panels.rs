@@ -18,6 +18,9 @@ const WIDTH_PREVIEW_SIZE: (i32, i32) = (20, 12);
 // Bottom bar margins
 const BAR_MARGIN_H: i32 = 12;
 const BAR_MARGIN_V: i32 = 8;
+// Narrowest gap between the tools and the destinations: in the narrowest window
+// the two groups still read as two
+const GROUP_GAP: i32 = 16;
 // Available line widths
 const LINE_WIDTHS: &[f64] = &[1.0, 2.0, 4.0, 8.0];
 // Number of columns in the border palette grid
@@ -181,12 +184,15 @@ pub(super) fn build_header_menu(
     menu_btn
 }
 
+/// Bottom bar: the tools with their color and width on the left, where the picture
+/// goes on the right. Also returns the color and width group, which Crop switches off.
 pub(super) fn build_bottom_bar(
     state: Rc<RefCell<EditorState>>,
     board_btn: &gtk::Button,
+    telegram_btn: Option<&gtk::Button>,
     copy_btn: &gtk::Button,
     copy_close_btn: &gtk::Button,
-) -> gtk::Box {
+) -> (gtk::Box, gtk::Box) {
     let bar = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
         .spacing(8)
@@ -222,6 +228,9 @@ pub(super) fn build_bottom_bar(
     bar.append(&tools);
 
     bar.append(&gtk::Separator::new(gtk::Orientation::Vertical));
+
+    let mark_options = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    bar.append(&mark_options);
 
     // --- Color picker (MenuButton + Popover) ---
     // The current color swatch is drawn by its own widget, not CSS: a CSS provider
@@ -304,7 +313,7 @@ pub(super) fn build_bottom_bar(
 
     popover.set_child(Some(&color_grid));
     color_btn.set_popover(Some(&popover));
-    bar.append(&color_btn);
+    mark_options.append(&color_btn);
 
     // --- Width (MenuButton + Popover) ---
     let current_width = state.borrow().brush.width();
@@ -355,17 +364,21 @@ pub(super) fn build_bottom_bar(
 
     width_popover.set_child(Some(&width_box));
     width_btn.set_popover(Some(&width_popover));
-    bar.append(&width_btn);
+    mark_options.append(&width_btn);
 
-    // Spacer — pushes the file actions to the right
+    // Spacer — pushes the destinations to the right
     let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     spacer.set_hexpand(true);
+    spacer.set_size_request(GROUP_GAP, -1);
     bar.append(&spacer);
 
-    // --- File actions ---
+    // --- Where the picture goes: other windows and apps, then the clipboard ---
     bar.append(board_btn);
+    if let Some(telegram_btn) = telegram_btn {
+        bar.append(telegram_btn);
+    }
     bar.append(copy_btn);
     bar.append(copy_close_btn);
 
-    bar
+    (bar, mark_options)
 }
