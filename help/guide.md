@@ -81,11 +81,14 @@ is shown only when Telegram Desktop is installed.
 
 ![The collage board with two pieces, one of them selected](images/board.png)
 
-**Add to Board**, the button with four tiles at the bottom right,
-puts the screenshot with your drawing on the collage board and closes the editor. Images copied from other apps can be pasted on the board too.
+**Add to Board**, the button with four tiles at the bottom right, puts the
+screenshot with your drawing on the collage board and closes the editor. Images
+copied from other apps can be pasted on the board too, with the paste button at
+the top left or its shortcut.
 
 Drag the pieces with the mouse: near another piece they snap to its edges and
-center. **Combine** merges everything into one screenshot with white margins and
+center. To remove a piece, click it and press the bin button at the top left or
+Delete. **Combine** merges everything into one screenshot with white margins and
 opens it in the editor, where you can draw on it and copy it.
 
 Closing a board that still has pieces asks before discarding them.
