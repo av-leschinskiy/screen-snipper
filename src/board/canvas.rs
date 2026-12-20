@@ -41,11 +41,16 @@ fn compute_view(collage: &Collage, w: f64, h: f64) -> Option<View> {
     })
 }
 
+/// What the window does when the pieces or the selection change.
+type Changed = Box<dyn Fn(&Canvas)>;
+
 pub struct Canvas {
     pub widget: gtk::Stack,
     area: gtk::DrawingArea,
     collage: RefCell<Collage>,
     drag: Cell<Option<Drag>>,
+    // Told about every change of the pieces or the selection
+    changed: RefCell<Option<Changed>>,
 }
 
 impl Canvas {
@@ -70,6 +75,7 @@ impl Canvas {
             area,
             collage: RefCell::new(Collage::default()),
             drag: Cell::new(None),
+            changed: RefCell::new(None),
         });
         canvas.connect_handlers();
         canvas.refresh();
@@ -184,15 +190,20 @@ impl Canvas {
         self.area.queue_draw();
     }
 
-    /// Syncs the page (empty/canvas) and redraw with the model.
+    /// Syncs the page (empty/canvas) and redraw with the model, and tells the window.
     fn refresh(&self) {
-        let collage = self.collage.borrow();
-        self.widget.set_visible_child_name(if collage.is_empty() {
-            "empty"
-        } else {
-            "canvas"
-        });
+        self.widget
+            .set_visible_child_name(if self.is_empty() { "empty" } else { "canvas" });
         self.area.queue_draw();
+        if let Some(changed) = &*self.changed.borrow() {
+            changed(self);
+        }
+    }
+
+    /// Calls `f` now and after every change of the pieces or the selection.
+    pub fn connect_changed(&self, f: impl Fn(&Canvas) + 'static) {
+        f(self);
+        self.changed.replace(Some(Box::new(f)));
     }
 
     // Pasting and removing change the selection — a gesture in progress loses its meaning
@@ -210,6 +221,10 @@ impl Canvas {
 
     pub fn is_empty(&self) -> bool {
         self.collage.borrow().is_empty()
+    }
+
+    pub fn has_selection(&self) -> bool {
+        self.collage.borrow().selected().is_some()
     }
 
     pub fn render(&self) -> Result<cairo::ImageSurface, cairo::Error> {

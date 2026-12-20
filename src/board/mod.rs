@@ -62,11 +62,28 @@ fn build_window(app: &libadwaita::Application) -> Rc<Canvas> {
     let toasts = libadwaita::ToastOverlay::new();
     let canvas = Canvas::new();
 
+    // === Header buttons: bound to the actions, which switch them on and off ===
+    let paste_btn = gtk::Button::builder()
+        .icon_name("edit-paste-symbolic")
+        .tooltip_text("Paste an image from the clipboard (Ctrl+V)")
+        .action_name("win.paste")
+        .build();
+    paste_btn.update_property(&[gtk::accessible::Property::Label("Paste")]);
+    let delete_btn = gtk::Button::builder()
+        .icon_name("user-trash-symbolic")
+        .tooltip_text("Remove the selected piece (Delete)")
+        .action_name("win.delete")
+        .build();
+    delete_btn.update_property(&[gtk::accessible::Property::Label("Remove")]);
     let combine_btn = gtk::Button::builder()
         .label("Combine")
         .tooltip_text("Merge into one screenshot and open it in the editor")
+        .action_name("win.combine")
         .css_classes(["suggested-action"])
         .build();
+
+    // === Actions: paste (Ctrl+V), remove the selected piece (Delete), combine ===
+    let combine_action = gio::SimpleAction::new("combine", None);
     {
         let (app, canvas, window, toasts) = (
             app.downgrade(),
@@ -74,7 +91,7 @@ fn build_window(app: &libadwaita::Application) -> Rc<Canvas> {
             window.downgrade(),
             toasts.downgrade(),
         );
-        combine_btn.connect_clicked(move |_| {
+        combine_action.connect_activate(move |_, _| {
             if let (Some(app), Some(canvas), Some(window), Some(toasts)) = (
                 app.upgrade(),
                 canvas.upgrade(),
@@ -85,8 +102,7 @@ fn build_window(app: &libadwaita::Application) -> Rc<Canvas> {
             }
         });
     }
-
-    // === Actions: paste (Ctrl+V), remove the selected piece (Delete) ===
+    window.add_action(&combine_action);
     let paste_action = gio::SimpleAction::new("paste", None);
     {
         let (canvas, window, toasts) = (canvas.clone(), window.downgrade(), toasts.downgrade());
@@ -103,6 +119,27 @@ fn build_window(app: &libadwaita::Application) -> Rc<Canvas> {
         delete_action.connect_activate(move |_, _| canvas.remove_selected());
     }
     window.add_action(&delete_action);
+    // An empty board has nothing to combine, and without a selected piece there is
+    // nothing to remove
+    {
+        let window = window.downgrade();
+        canvas.connect_changed(move |canvas| {
+            let Some(window) = window.upgrade() else {
+                return;
+            };
+            for (name, enabled) in [
+                ("combine", !canvas.is_empty()),
+                ("delete", canvas.has_selection()),
+            ] {
+                if let Some(action) = window
+                    .lookup_action(name)
+                    .and_downcast::<gio::SimpleAction>()
+                {
+                    action.set_enabled(enabled);
+                }
+            }
+        });
+    }
 
     // A non-empty board asks before closing
     {
@@ -131,6 +168,8 @@ fn build_window(app: &libadwaita::Application) -> Rc<Canvas> {
     }
 
     let header = libadwaita::HeaderBar::new();
+    header.pack_start(&paste_btn);
+    header.pack_start(&delete_btn);
     header.pack_end(&combine_btn);
     let toolbar_view = libadwaita::ToolbarView::new();
     toolbar_view.add_top_bar(&header);
@@ -176,12 +215,6 @@ fn combine(
     window: &libadwaita::ApplicationWindow,
     toasts: &libadwaita::ToastOverlay,
 ) {
-    if canvas.is_empty() {
-        toasts.add_toast(libadwaita::Toast::new(
-            "The board is empty — paste a screenshot (Ctrl+V)",
-        ));
-        return;
-    }
     match save_collage(canvas) {
         Ok(path) => {
             if let Err(e) = editor::open_editor(app, path, EditorOptions::captured_image()) {
