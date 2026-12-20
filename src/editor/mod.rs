@@ -26,10 +26,8 @@ use crate::{files, paths, view};
 use document::Document;
 use panels::{build_bottom_bar, build_header_menu};
 use state::{ActiveTool, EditorState, Effect, Gesture, SELECTION_PAD_PX};
-use style::shared_css;
+use style::{shared_css, WINDOW_BORDER_WIDTH};
 
-// Extra window height for the headerbar + toolbar
-const WINDOW_HEIGHT_PADDING: i32 = 90;
 // Opacity of the outline that separates the image from the canvas
 const IMAGE_OUTLINE_ALPHA: f64 = 0.25;
 // How long the Copy button says "Copied"
@@ -83,7 +81,7 @@ pub fn open_editor(
     )));
 
     let filename = paths::display_title(&path);
-    let window = build_window(app, &filename, (img_w, img_h));
+    let window = build_window(app, &filename);
     // The border color is a shared setting, so one provider serves every window of the process
     let border_css = shared_css(cfg.border_color);
 
@@ -177,6 +175,13 @@ pub fn open_editor(
     toasts.set_child(Some(&toolbar_view));
 
     window.set_content(Some(&toasts));
+    // Sized once the bars are in the window, where they can be measured
+    let (width, height) = view::initial_window_size(
+        (img_w, img_h),
+        window_chrome(&header, &bottom_bar),
+        smallest_monitor(),
+    );
+    window.set_default_size(width, height);
     editor.sync();
     window.present();
 
@@ -189,23 +194,25 @@ pub fn open_editor(
     Ok(())
 }
 
-/// The editor window, sized for the image, with the accent border.
-fn build_window(
-    app: &libadwaita::Application,
-    title: &str,
-    image_size: (i32, i32),
-) -> libadwaita::ApplicationWindow {
-    let (width, height) =
-        view::initial_window_size(image_size, WINDOW_HEIGHT_PADDING, smallest_monitor());
+/// The editor window with the accent border.
+fn build_window(app: &libadwaita::Application, title: &str) -> libadwaita::ApplicationWindow {
     let window = libadwaita::ApplicationWindow::builder()
         .application(app)
         .title(title)
-        .default_width(width)
-        .default_height(height)
         .icon_name(crate::APP_ID)
         .build();
     window.add_css_class("screen-snipper-bordered");
     window
+}
+
+/// Width and height the window adds around the canvas: the accent border and the
+/// two bars. The bars are measured, not guessed: in a window even a few pixels
+/// short the screenshot is shrunk to fit, and a shrunk screenshot is blurry.
+fn window_chrome(header: &libadwaita::HeaderBar, bottom_bar: &gtk::Box) -> (i32, i32) {
+    let border = 2 * WINDOW_BORDER_WIDTH;
+    let (_, header_h, _, _) = header.measure(gtk::Orientation::Vertical, -1);
+    let (_, bar_h, _, _) = bottom_bar.measure(gtk::Orientation::Vertical, -1);
+    (border, header_h + bar_h + border)
 }
 
 /// Header bar: undo/redo on the left, the title in the middle, the zoom toggle,
