@@ -22,7 +22,7 @@
         dbus
       ];
 
-      python = pkgs.python3.withPackages (ps: [ ps.pyyaml ]); # scripts/check-docs.py
+      docAtoms = pkgs.callPackage ./vendor/doc-atoms { };
 
       # What the Rust build reads; help/ is embedded in the binary
       rustSrc = lib.fileset.toSource {
@@ -56,7 +56,7 @@
           cargo
           clippy
           rustfmt
-          python
+          docAtoms
         ];
 
         buildInputs = libraries;
@@ -79,9 +79,9 @@
           touch $out
         '';
 
-        docs = pkgs.runCommand "${manifest.name}-docs" { nativeBuildInputs = [ python ]; } ''
+        docs = pkgs.runCommand "${manifest.name}-docs" { nativeBuildInputs = [ docAtoms ]; } ''
           cd ${./.}
-          python3 scripts/check-docs.py check .
+          doc-atoms check
           touch $out
         '';
       };

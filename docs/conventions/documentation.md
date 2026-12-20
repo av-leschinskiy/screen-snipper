@@ -16,8 +16,8 @@ kind of answer to expect.
 | `docs/features/` | Observable behavior, the current model, and the invariants to preserve |
 
 When adding a kind, list its directory here in backticks and add an outline to
-the [template](../_template.md). The [checker](../../scripts/check-docs.py)
-reads the allowed directories from this file.
+the [template](../_template.md). The [pinned checker](../../vendor/doc-atoms/default.nix)
+uses the [project settings](../_config.json) to validate the directories in this file.
 
 Give each question one owner. Frontmatter holds a unique `title`, a
 `description` that says what the atom covers and when to read it, and `tags`
@@ -35,19 +35,17 @@ collection.
 
 ## Finding and maintaining atoms
 
-Run the checker from the repository root inside `nix develop`, which provides
-Python and PyYAML.
+Use the version of `doc-atoms` from `nix develop` at the repository root.
 
 ```sh
-python3 scripts/check-docs.py search . --tags
-python3 scripts/check-docs.py search . --tag icons --tag packaging
+doc-atoms tags
+doc-atoms search icons packaging
 ```
 
 The first command lists every tag with its meaning and atom count. Pick the few
-tags that name what the task changes and repeat `--tag` for each. Atoms that
-match more tags come first, and atoms with fewer tags of their own win ties. An
-atom that matches only one of several tags shows its title alone. Search by
-that tag to read its description. Omit the flags to list every atom. Read each
+tags that name what the task changes and pass them together. Atoms with
+more matching tags come first. Fewer total tags break ties. Use `--all`
+to require every requested tag or omit the tags to list every atom. Read each
 atom whose description fits the task and follow its links. The
 [topic index](../README.md) shows the same grouping for browsing.
 
@@ -69,8 +67,8 @@ cannot contradict the documentation.
 ## Verification
 
 ```sh
-python3 scripts/check-docs.py generate .
-python3 scripts/check-docs.py check .
+doc-atoms generate
+doc-atoms check
 ```
 
 `generate` rewrites the topic index and the [Obsidian views](../docs.base) from

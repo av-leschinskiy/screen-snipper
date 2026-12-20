@@ -1,31 +1,31 @@
 filters:
   and:
-  - file.inFolder("docs")
-  - file.ext == "md"
-  - file.path != "docs/_template.md"
-  - file.path != "docs/README.md"
+    - file.inFolder("docs")
+    - file.ext == "md"
+    - file.path != "docs/_template.md"
+    - file.path != "docs/README.md"
 views:
-- type: table
-  name: desktop
-  filters: file.hasTag("desktop")
-  order:
-  - file.name
-  - description
-- type: table
-  name: docs
-  filters: file.hasTag("docs")
-  order:
-  - file.name
-  - description
-- type: table
-  name: icons
-  filters: file.hasTag("icons")
-  order:
-  - file.name
-  - description
-- type: table
-  name: packaging
-  filters: file.hasTag("packaging")
-  order:
-  - file.name
-  - description
+  - type: table
+    name: desktop
+    filters: file.hasTag("desktop")
+    order:
+      - file.name
+      - description
+  - type: table
+    name: docs
+    filters: file.hasTag("docs")
+    order:
+      - file.name
+      - description
+  - type: table
+    name: icons
+    filters: file.hasTag("icons")
+    order:
+      - file.name
+      - description
+  - type: table
+    name: packaging
+    filters: file.hasTag("packaging")
+    order:
+      - file.name
+      - description
