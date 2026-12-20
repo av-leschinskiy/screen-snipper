@@ -47,14 +47,15 @@ pub fn fit_transform(content_w: f64, content_h: f64, view_w: f64, view_h: f64) -
 /// editor stays well below that and opens at the same size on every monitor.
 pub const MAX_INITIAL_SCREEN_SHARE: f64 = 0.6;
 
-/// Initial window size for content of `content` size plus `chrome_h` of panels:
-/// the content at actual size, capped by `MAX_INITIAL_SCREEN_SHARE` of `screen`.
+/// Initial window size for content of `content` size inside `chrome`, the width and
+/// height the window adds around it (bars, border): the content at actual size,
+/// capped by `MAX_INITIAL_SCREEN_SHARE` of `screen`.
 pub fn initial_window_size(
     content: (i32, i32),
-    chrome_h: i32,
+    chrome: (i32, i32),
     screen: Option<(i32, i32)>,
 ) -> (i32, i32) {
-    let (w, h) = (content.0, content.1 + chrome_h);
+    let (w, h) = (content.0 + chrome.0, content.1 + chrome.1);
     match screen {
         Some((screen_w, screen_h)) => {
             let cap = |side: i32| (f64::from(side) * MAX_INITIAL_SCREEN_SHARE) as i32;
@@ -159,7 +160,7 @@ mod tests {
     #[test]
     fn test_initial_window_size_caps_by_screen_share() {
         assert_eq!(
-            initial_window_size((2560, 1440), 90, Some((2560, 1440))),
+            initial_window_size((2560, 1440), (6, 90), Some((2560, 1440))),
             (1536, 864)
         );
     }
@@ -167,10 +168,13 @@ mod tests {
     #[test]
     fn test_initial_window_size_keeps_small_content() {
         assert_eq!(
-            initial_window_size((400, 300), 90, Some((2560, 1440))),
-            (400, 390)
+            initial_window_size((400, 300), (6, 90), Some((2560, 1440))),
+            (406, 390)
         );
-        assert_eq!(initial_window_size((4000, 3000), 90, None), (4000, 3090));
+        assert_eq!(
+            initial_window_size((4000, 3000), (6, 90), None),
+            (4006, 3090)
+        );
     }
 
     #[test]

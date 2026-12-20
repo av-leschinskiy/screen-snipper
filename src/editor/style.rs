@@ -7,7 +7,7 @@ use crate::color::Color;
 use crate::config::Config;
 
 // Window accent border width
-const WINDOW_BORDER_WIDTH: i32 = 3;
+pub(super) const WINDOW_BORDER_WIDTH: i32 = 3;
 // Palette button size
 pub(super) const COLOR_POPOVER_BTN_SIZE: i32 = 32;
 // Color palette (name for the CSS class and tooltip, color)
