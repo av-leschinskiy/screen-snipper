@@ -31,19 +31,20 @@ The package installs the entire `data/icons/hicolor/` directory.
   GNOME's icon-development-kit (CC0). For new icons, use the `icons/` directory
   in the `Teams/Design/icon-development-kit` repository on gitlab.gnome.org.
 - **Application icons** live at `<size>/apps/<APP_ID>.png` in standard hicolor
-  sizes. The group's `project-icons` repository contains the design and generates
-  the original `icons/screen-snipper.png`. This repository holds the copies that
-  the package installs. When the original changes, regenerate all sizes from a
-  sibling checkout of `project-icons` by running this loop.
+  sizes. The [512×512 PNG](../../data/icons/hicolor/512x512/apps/dev.screensnipper.app.png)
+  is the source for the smaller icons. After replacing it, regenerate them
+  with ImageMagick from the repository root.
 
   ```bash
-  for d in data/icons/hicolor/*x*/apps; do
-    s=${d#data/icons/hicolor/}; s=${s%%/*}
-    magick ../project-icons/icons/screen-snipper.png -resize "$s" "$d/dev.screensnipper.app.png"
+  root=data/icons/hicolor
+  icon=dev.screensnipper.app.png
+  for size in 48x48 64x64 128x128 256x256; do
+    magick "$root/512x512/apps/$icon" -resize "$size" -strip "$root/$size/apps/$icon"
   done
   ```
 
-  The output filename uses the value of `APP_ID` followed by `.png`.
+  Check the 48×48 icon on both light and dark backgrounds. The area around
+  the window and pencil should be transparent so the dock shows through.
 
 When you run `cargo run`, the application finds the icons in `data/icons` via
 `icon_search_candidates` in [src/main.rs](../../src/main.rs). These directories
@@ -72,7 +73,7 @@ see `docs/update-flake-inputs.md` in `nixos-config`.
   changes, update the keyboard shortcut at the same time. Until then,
   `flake.lock` keeps the system on the previous commit.
 - **Use only standard hicolor sizes for the application icon.** GNOME ignores
-  directories for nonstandard sizes, including the original size in `project-icons`.
+  directories for nonstandard sizes.
 - **Keep all desktop assets in `data/`.** The package installs them from this
   repository without fetching files from other repositories.
 
@@ -82,6 +83,6 @@ Linux distributions and Flathub typically take the desktop file and application
 icon from the application's source tree. Keeping the icon here also ensures that
 `cargo run` shows the same icon as the installed application.
 
-Like the project's GitLab avatar, the icon in this repository is a published
-copy. Issue project-icons#1 tracks adding an automated check to compare it with
-the original.
+The GitLab avatar in `project-icons` has a solid background and extra padding
+for rounded corners. The desktop icon has its own artwork so it can use more
+of the space in the dock and blend into either theme.
