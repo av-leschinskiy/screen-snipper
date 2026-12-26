@@ -12,7 +12,7 @@ Desktop file, application ID, and launcher integration
 
 ## docs
 
-Finding, writing, and checking documentation atoms
+Writing, finding and validating documentation
 
 - [Documentation conventions](conventions/documentation.md)
 
