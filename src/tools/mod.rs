@@ -140,8 +140,12 @@ impl TextAnnotation {
         12.0 + line_width * 3.0
     }
 
-    /// Laid out text and its top edge: the first line is centered on y.
-    fn layout(&self, layout: pango::Layout) -> (pango::Layout, f64) {
+    /// Laid out text and its top edge: the first line is centered on y. The layout does
+    /// not take its context from the canvas: it would round the letter widths to the
+    /// pixels of the current zoom, and the text on screen would end elsewhere than in
+    /// the file.
+    fn layout(&self) -> (pango::Layout, f64) {
+        let layout = pango::Layout::new(&pangocairo::FontMap::default().create_context());
         let mut font = pango::FontDescription::from_string("Sans Bold");
         font.set_absolute_size(self.size * pango::SCALE as f64);
         layout.set_font_description(Some(&font));
@@ -158,7 +162,7 @@ impl TextAnnotation {
     }
 
     pub fn draw(&self, cr: &cairo::Context) {
-        let (layout, top) = self.layout(pangocairo::functions::create_layout(cr));
+        let (layout, top) = self.layout();
         cr.move_to(self.x, top);
         pangocairo::functions::layout_path(cr, &layout);
         halo_color(self.color).set_source(cr);
@@ -198,8 +202,7 @@ impl AnnotationItem {
             }
             AnnotationItem::Rect(r) => r.rect.expanded(r.line_width / 2.0),
             AnnotationItem::Text(t) => {
-                let context = pangocairo::FontMap::default().create_context();
-                let (layout, top) = t.layout(pango::Layout::new(&context));
+                let (layout, top) = t.layout();
                 let (_, logical) = layout.pixel_extents();
                 let half = t.halo_width() / 2.0;
                 Rect {
@@ -293,6 +296,33 @@ mod tests {
         assert!(painted(50, 100));
         // The halo may reach a little to the left of the click, the letters don't
         assert!(!painted(0, 45));
+    }
+
+    #[test]
+    fn test_text_is_as_wide_when_zoomed_out_as_in_the_file() {
+        let right_edge = |scale: f64| {
+            let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 700, 40).unwrap();
+            let cr = cairo::Context::new(&surface).unwrap();
+            cr.scale(scale, scale);
+            TextAnnotation {
+                x: 20.0,
+                y: 20.0,
+                text: "Click here to open the settings of the account".to_string(),
+                color: Color::BLACK,
+                size: 18.0,
+            }
+            .draw(&cr);
+            drop(cr);
+            let stride = surface.stride() as usize;
+            let data = surface.data().unwrap();
+            let last = (0..700)
+                .rfind(|x| (0..40).any(|y| data[y * stride + x * 4 + 3] > 0))
+                .unwrap();
+            last as f64 / scale
+        };
+        for scale in [0.5, 0.75, 0.9] {
+            assert!((right_edge(scale) - right_edge(1.0)).abs() < 3.0);
+        }
     }
 
     #[test]
