@@ -670,7 +670,7 @@ fn connect_autosave(editor: &Editor, window: &libadwaita::ApplicationWindow) {
         match editor.save() {
             Ok(()) => glib::Propagation::Proceed,
             Err(e) => {
-                confirm_close_unsaved(win, &editor.state, &*e);
+                confirm_close_unsaved(win, &*e);
                 glib::Propagation::Stop
             }
         }
@@ -689,11 +689,7 @@ fn smallest_monitor() -> Option<(i32, i32)> {
 }
 
 /// Saving on close failed: keep the window or close it, discarding the drawing.
-fn confirm_close_unsaved(
-    window: &libadwaita::ApplicationWindow,
-    state: &Rc<RefCell<EditorState>>,
-    error: &dyn std::error::Error,
-) {
+fn confirm_close_unsaved(window: &libadwaita::ApplicationWindow, error: &dyn std::error::Error) {
     let dialog = libadwaita::AlertDialog::new(
         Some("Couldn't Save Drawing"),
         Some(&format!(
@@ -704,15 +700,11 @@ fn confirm_close_unsaved(
     dialog.set_response_appearance("discard", libadwaita::ResponseAppearance::Destructive);
     dialog.set_default_response(Some("cancel"));
     dialog.set_close_response("cancel");
-    let (state, win) = (state.clone(), window.downgrade());
+    let win = window.downgrade();
     dialog.choose(window, gio::Cancellable::NONE, move |response| {
-        if response != "discard" {
-            return;
-        }
-        // Without changes, closing proceeds without saving
-        state.borrow_mut().doc.mark_clean();
-        if let Some(win) = win.upgrade() {
-            win.close();
+        // `close` would try to save again
+        if let (Some(win), "discard") = (win.upgrade(), response.as_str()) {
+            win.destroy();
         }
     });
 }

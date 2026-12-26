@@ -154,11 +154,11 @@ fn build_window(app: &libadwaita::Application) -> Rc<Canvas> {
             dialog.set_response_appearance("discard", libadwaita::ResponseAppearance::Destructive);
             dialog.set_default_response(Some("cancel"));
             dialog.set_close_response("cancel");
-            let (canvas, win_ref) = (canvas.clone(), win.clone());
+            let win_ref = win.downgrade();
             dialog.choose(win, gio::Cancellable::NONE, move |response| {
-                if response == "discard" {
-                    canvas.clear();
-                    win_ref.close();
+                // `close` would ask again
+                if let (Some(win), "discard") = (win_ref.upgrade(), response.as_str()) {
+                    win.destroy();
                 }
             });
             glib::Propagation::Stop
@@ -219,9 +219,8 @@ fn combine(
                 toasts.add_toast(libadwaita::Toast::new(&e.to_string()));
                 return;
             }
-            // An empty board closes without asking
-            canvas.clear();
-            window.close();
+            // The pieces are in the new screenshot: nothing to ask about
+            window.destroy();
         }
         Err(e) => toasts.add_toast(libadwaita::Toast::new(&format!(
             "Couldn't save the collage: {e}"

@@ -142,10 +142,6 @@ impl Collage {
             .map(Fragment::rect)
             .reduce(|a, b| a.union(&b))
     }
-
-    pub fn clear(&mut self) {
-        *self = Self::default();
-    }
 }
 
 #[cfg(test)]
@@ -258,11 +254,9 @@ mod tests {
     }
 
     #[test]
-    fn test_bounds_and_clear() {
-        let mut c = two_fragments();
+    fn test_bounds() {
+        let c = two_fragments();
         assert_eq!(c.bounds(), Some(rect(0.0, 0.0, 196.0, 50.0)));
-        c.clear();
-        assert!(c.is_empty());
-        assert_eq!(c.bounds(), None);
+        assert_eq!(Collage::default().bounds(), None);
     }
 }

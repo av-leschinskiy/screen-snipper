@@ -230,10 +230,4 @@ impl Canvas {
     pub fn render(&self) -> Result<cairo::ImageSurface, cairo::Error> {
         render::render(&self.collage.borrow())
     }
-
-    pub fn clear(&self) {
-        self.collage.borrow_mut().clear();
-        self.drag.set(None);
-        self.refresh();
-    }
 }
