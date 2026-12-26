@@ -8,9 +8,7 @@ Run `screen-snipper` to take a screenshot. See [AGENTS.md](AGENTS.md) for other
 modes, development commands, and an overview of the architecture. Developer
 documentation is organized by topic in the [index](docs/README.md).
 
-## Updating Screen Snipper on NixOS
+## Installation
 
-The `nixos-config` repository uses `screen-snipper` as a flake input and defines
-the package in `packages/screen-snipper.nix`. Follow the update procedure in
-`docs/update-flake-inputs.md` in that repository (update → check → commit → switch →
-push).
+The owner's NixOS configuration installs the application. See
+[Application name, icons, and installation](docs/features/app-identity.md#installation).

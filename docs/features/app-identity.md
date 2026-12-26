@@ -1,6 +1,6 @@
 ---
 title: Application name, icons, and installation
-description: How Screen Snipper uses its names, where the desktop file and icons live, where the application icon comes from, and how nixos-config installs the application. Read this when renaming the application, changing its icon, adding a UI icon, or updating the package.
+description: How Screen Snipper uses its names, where the desktop file and icons live, where the application icon comes from, and what the NixOS configuration that installs the application relies on. Read this when renaming the application, changing its icon, adding a UI icon, or updating the package.
 tags: [packaging, icons, desktop]
 ---
 
@@ -15,8 +15,8 @@ The repository is called `screen-snipper`. The interface displays **Screen Snipp
   (`paths::screenshots_dir`) and the configuration directory (`config::config_path`).
   Screenshot filenames and UI icon names also use it as a prefix.
 - `APP_ID` in the same file sets the D-Bus name that enforces a single running
-  instance. It also names the desktop file and application icon. Windows use
-  this ID to look up their icon.
+  instance. It also names the desktop file and application icon. GNOME matches
+  a window to its desktop file by this ID and takes the icon from there.
 
 The desktop file at `data/<APP_ID>.desktop` defines the name in the applications
 menu, the launch command, the icon, and the **Collage Board** action in the
@@ -53,13 +53,12 @@ icons even when an installed version has icons with the same names.
 
 ### Installation
 
-In `nixos-config`, `packages/screen-snipper.nix` builds the binary, installs the
-desktop file, and copies `data/icons`. The `screen-snipper` flake input uses
-`flake = false`, and `flake.lock` pins the source revision.
-
-`home/gnome.nix` defines the keyboard shortcut. Each user's `favoriteApps` list
-in `users/<name>/default.nix` controls the dock launcher. For the update procedure,
-see `docs/update-flake-inputs.md` in `nixos-config`.
+The owner's personal NixOS configuration (checkout `~/nixos-config-personal`)
+packages the application from this repository: it builds the binary, installs the
+desktop file, and copies `data/icons`. Its lock file pins the source revision. It
+also owns the keyboard shortcut and the entries in the dock and the app folder. To
+update the installed application, run `nix-host update screen-snipper`; the
+**Screen Snipper** section of its desktop documentation describes the procedure.
 
 ## Invariants
 
@@ -67,11 +66,11 @@ see `docs/update-flake-inputs.md` in `nixos-config`.
   uses the application ID to match a window to its launcher and icon. If the
   desktop file or application icon has a different name, the dock shows an
   unnamed window with a generic icon.
-- **Coordinate `APP_ID` changes across both repositories.** Rename the desktop
-  file and PNGs here. In `nixos-config`, update the desktop file path in the
-  package and the dock launchers when you bump the input. If the command also
-  changes, update the keyboard shortcut at the same time. Until then,
-  `flake.lock` keeps the system on the previous commit.
+- **Coordinate `APP_ID` changes with the NixOS configuration.** Rename the desktop
+  file and PNGs here. There, update every mention of the old ID when you bump the
+  input: the package, the dock, and the app folder. If the command also changes,
+  update the keyboard shortcut at the same time. Until then, the lock file keeps
+  the system on the previous commit.
 - **Use only standard hicolor sizes for the application icon.** GNOME ignores
   directories for nonstandard sizes.
 - **Keep all desktop assets in `data/`.** The package installs them from this
@@ -80,9 +79,4 @@ see `docs/update-flake-inputs.md` in `nixos-config`.
 ## Rationale
 
 Linux distributions and Flathub typically take the desktop file and application
-icon from the application's source tree. Keeping the icon here also ensures that
-`cargo run` shows the same icon as the installed application.
-
-The GitLab avatar in `project-icons` has a solid background and extra padding
-for rounded corners. The desktop icon has its own artwork so it can use more
-of the space in the dock and blend into either theme.
+icon from the application's source tree.

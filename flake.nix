@@ -36,7 +36,7 @@
       };
 
       # Release build with the tests. The installed package, with the desktop file
-      # and icons, is defined in nixos-config (see README.md)
+      # and icons, is defined in the NixOS configuration (docs/features/app-identity.md)
       build = pkgs.rustPlatform.buildRustPackage {
         pname = manifest.name;
         inherit (manifest) version;
