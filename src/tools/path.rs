@@ -1,5 +1,5 @@
 //! Stroke geometry: dropping jitter points, turning a polyline into a smooth curve
-//! and back, distance to a line.
+//! and back.
 
 use crate::geometry::Point;
 
@@ -53,8 +53,8 @@ fn distance2_to_segment(p: Point, a: Point, b: Point) -> f64 {
     ex * ex + ey * ey
 }
 
-/// The smooth curve through the points (`smooth_segments`) as a polyline: hit tests
-/// and bounds follow what is drawn, bulges between the points included.
+/// The smooth curve through the points (`smooth_segments`) as a polyline: the
+/// bounds follow what is drawn, bulges between the points included.
 pub fn flatten(points: &[Point]) -> Vec<Point> {
     let Some(&first) = points.first() else {
         return Vec::new();
@@ -74,19 +74,6 @@ pub fn flatten(points: &[Point]) -> Vec<Point> {
         start = end;
     }
     out
-}
-
-/// Distance from p to the polyline; for a single point — the distance to it.
-pub fn distance_to_polyline(p: Point, points: &[Point]) -> f64 {
-    match points {
-        [] => f64::INFINITY,
-        [single] => distance(p, *single),
-        _ => points
-            .windows(2)
-            .map(|w| distance2_to_segment(p, w[0], w[1]))
-            .fold(f64::INFINITY, f64::min)
-            .sqrt(),
-    }
 }
 
 /// Catmull-Rom spline through the points as cubic Bézier segments
@@ -212,14 +199,5 @@ mod tests {
         assert_eq!(curve.last(), Some(&(100.0, -100.0)));
         let lowest = curve.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
         assert!(lowest > 10.0);
-    }
-
-    #[test]
-    fn test_distance_to_polyline() {
-        let line = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)];
-        assert_eq!(distance_to_polyline((5.0, 3.0), &line), 3.0);
-        assert_eq!(distance_to_polyline((13.0, 5.0), &line), 3.0);
-        assert_eq!(distance_to_polyline((3.0, 4.0), &[(0.0, 0.0)]), 5.0);
-        assert_eq!(distance_to_polyline((0.0, 0.0), &[]), f64::INFINITY);
     }
 }

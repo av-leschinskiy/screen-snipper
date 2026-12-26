@@ -217,16 +217,15 @@ impl AnnotationItem {
         }
     }
 
-    /// The point lies on the annotation itself, within pad of its line: a box or a
-    /// stroke is grabbed by its line, so a new mark can start inside it. Text — anywhere
-    /// in its box.
+    /// A press at the point, within pad, grabs the annotation to move it. A box is
+    /// grabbed by its line, so a new mark can start inside it, and text anywhere in its
+    /// box. A brush stroke is never grabbed: a press on it starts the next stroke, so
+    /// drawing over a fresh line doesn't drag it away.
     pub fn hits(&self, x: f64, y: f64, pad: f64) -> bool {
         // Unlike `Rect::contains`, the far edges count: a line is grabbed from both sides
         let within = |b: Rect| (b.x..=b.right()).contains(&x) && (b.y..=b.bottom()).contains(&y);
         match self {
-            AnnotationItem::Stroke(s) => {
-                path::distance_to_polyline((x, y), &s.drawn_points()) <= s.width / 2.0 + pad
-            }
+            AnnotationItem::Stroke(_) => false,
             AnnotationItem::Rect(r) => {
                 let reach = r.line_width / 2.0 + pad;
                 let inner = r.outline().expanded(-reach);
@@ -237,21 +236,11 @@ impl AnnotationItem {
         }
     }
 
-    /// The annotation can be dragged to a new place. A brush stroke can't: a press on
-    /// it starts the next stroke, so drawing over a fresh line doesn't drag it away.
-    pub fn movable(&self) -> bool {
-        !matches!(self, AnnotationItem::Stroke(_))
-    }
-
-    /// The same annotation shifted by (dx, dy).
+    /// The same annotation shifted by (dx, dy). A stroke stays: it is never grabbed.
     pub fn translated(&self, dx: f64, dy: f64) -> Self {
         let mut moved = self.clone();
         match &mut moved {
-            AnnotationItem::Stroke(s) => {
-                for point in &mut s.points {
-                    *point = (point.0 + dx, point.1 + dy);
-                }
-            }
+            AnnotationItem::Stroke(_) => {}
             AnnotationItem::Rect(r) => (r.x, r.y) = (r.x + dx, r.y + dy),
             AnnotationItem::Text(t) => (t.x, t.y) = (t.x + dx, t.y + dy),
         }
@@ -371,37 +360,8 @@ mod tests {
     }
 
     #[test]
-    fn test_only_brush_strokes_are_not_movable() {
+    fn test_text_is_translated() {
         let red = Color::new(1.0, 0.0, 0.0, 1.0);
-        let mut stroke = Stroke::new(red, 2.0);
-        stroke.add_point(1.0, 1.0);
-        assert!(!AnnotationItem::Stroke(stroke).movable());
-        let rect = AnnotationItem::Rect(RectAnnotation {
-            x: 0.0,
-            y: 0.0,
-            width: 10.0,
-            height: 10.0,
-            color: red,
-            line_width: 2.0,
-        });
-        assert!(rect.movable());
-        let text = AnnotationItem::Text(TextAnnotation {
-            x: 0.0,
-            y: 0.0,
-            text: "a".to_string(),
-            color: red,
-            size: 18.0,
-        });
-        assert!(text.movable());
-    }
-
-    #[test]
-    fn test_translated_moves_every_kind() {
-        let red = Color::new(1.0, 0.0, 0.0, 1.0);
-        let mut stroke = Stroke::new(red, 2.0);
-        stroke.add_point(1.0, 1.0);
-        let moved = AnnotationItem::Stroke(stroke).translated(3.0, -1.0);
-        assert!(matches!(moved, AnnotationItem::Stroke(s) if s.points == [(4.0, 0.0)]));
         let text = AnnotationItem::Text(TextAnnotation {
             x: 1.0,
             y: 2.0,
@@ -431,13 +391,10 @@ mod tests {
     }
 
     #[test]
-    fn test_stroke_is_hit_along_its_line() {
+    fn test_stroke_is_never_hit() {
         let mut stroke = Stroke::new(Color::new(1.0, 0.0, 0.0, 1.0), 4.0);
         stroke.add_point(0.0, 0.0);
         stroke.add_point(100.0, 100.0);
-        let stroke = AnnotationItem::Stroke(stroke);
-        assert!(stroke.hits(50.0, 53.0, 3.0));
-        // The far corner of its bounding box is not the line
-        assert!(!stroke.hits(95.0, 5.0, 3.0));
+        assert!(!AnnotationItem::Stroke(stroke).hits(50.0, 50.0, 3.0));
     }
 }

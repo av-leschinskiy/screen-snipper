@@ -146,14 +146,13 @@ impl EditorState {
         }
     }
 
-    /// A press at the point grabs the live mark: it lies on a movable mark
-    /// (`AnnotationItem::hits`, `AnnotationItem::movable`).
+    /// A press at the point grabs the live mark (`AnnotationItem::hits`).
     /// A crop starts anywhere — marks are often right where the crop begins.
     fn grabs_live_mark(&self, at: Point, pad: f64) -> bool {
         self.active_tool != ActiveTool::Crop
             && self
                 .live_mark()
-                .is_some_and(|(_, item)| item.movable() && item.hits(at.0, at.1, pad))
+                .is_some_and(|(_, item)| item.hits(at.0, at.1, pad))
     }
 
     /// Cursor over the point: "move" where a press grabs the live mark, a crosshair
