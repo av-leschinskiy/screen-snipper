@@ -5,6 +5,7 @@ use std::cell::RefCell;
 
 use crate::color::Color;
 use crate::config::Config;
+use crate::report::report;
 
 // Window accent border width
 pub(super) const WINDOW_BORDER_WIDTH: i32 = 3;
@@ -100,7 +101,7 @@ pub(super) fn persist_config(update: impl FnOnce(&mut Config)) {
     let mut config = Config::load();
     update(&mut config);
     if let Err(e) = config.save() {
-        eprintln!("Failed to save config: {e}");
+        report("Couldn't save the settings", &e);
     }
 }
 

@@ -926,10 +926,16 @@ impl Editor {
         // A launch with only local files is a "send files" launch for Telegram; the
         // display's context hands it the activation token so its window gets focus
         let window = self.window.upgrade().ok_or(WINDOW_CLOSED)?;
-        app.launch(
-            &[file],
+        let launch = app.launch_uris_future(
+            &[file.uri().as_str()],
             Some(&WidgetExt::display(&window).app_launch_context()),
-        )?;
+        );
+        let editor = self.clone();
+        glib::spawn_future_local(async move {
+            if let Err(e) = launch.await {
+                editor.toast(&format!("Couldn't open Telegram: {e}"));
+            }
+        });
         Ok(())
     }
 

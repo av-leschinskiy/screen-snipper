@@ -5,6 +5,8 @@ use gtk4 as gtk;
 use gtk4::gio;
 use gtk4::prelude::*;
 
+use crate::report::report;
+
 // The whole folder: an image added next to guide.md ships without listing it in code
 static USER_DOCS: include_dir::Dir = include_dir::include_dir!("$CARGO_MANIFEST_DIR/help");
 const GUIDE_FILE: &str = "guide.md";
@@ -118,7 +120,7 @@ fn show(app: &libadwaita::Application) {
         .and_then(|()| USER_DOCS.extract(&dir))
         .and_then(|()| std::fs::write(&path, to_html(&markdown)));
     if let Err(e) = written {
-        eprintln!("Failed to write the guide: {e}");
+        report("Couldn't write the guide", &e);
         return;
     }
     // The launch finishes asynchronously: without a hold the app could exit
@@ -132,7 +134,7 @@ fn show(app: &libadwaita::Application) {
         move |result| {
             drop(hold);
             if let Err(e) = result {
-                eprintln!("Failed to open the guide: {e}");
+                report("Couldn't open the guide", &e);
             }
         },
     );

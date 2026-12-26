@@ -192,11 +192,17 @@ fn paste(canvas: &Rc<Canvas>, clipboard: &gdk::Clipboard, toasts: libadwaita::To
 }
 
 async fn read_image(clipboard: &gdk::Clipboard) -> Result<cairo::ImageSurface> {
-    let texture = clipboard
-        .read_texture_future()
-        .await?
-        .ok_or("no image in the clipboard")?;
-    clipboard::texture_to_surface(&texture)
+    match clipboard.read_texture_future().await {
+        Ok(Some(texture)) => clipboard::texture_to_surface(&texture),
+        Err(e)
+            if !e.matches(gio::IOErrorEnum::NotFound)
+                && !e.matches(gio::IOErrorEnum::NotSupported) =>
+        {
+            Err(e.into())
+        }
+        // GDK answers with these errors when nothing or no image was copied
+        _ => Err("no image in the clipboard".into()),
+    }
 }
 
 /// Renders the collage into a new screenshot file.

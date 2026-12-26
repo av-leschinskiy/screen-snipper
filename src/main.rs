@@ -9,6 +9,7 @@ mod files;
 mod geometry;
 mod help;
 mod paths;
+mod report;
 mod tools;
 mod view;
 
@@ -16,7 +17,7 @@ use clap::{Parser, Subcommand};
 use gtk4 as gtk;
 use gtk4::prelude::*;
 
-/// Failures end as text in a toast or on stderr, so the type of the cause is not kept.
+/// Failures end as text the user reads, so the type of the cause is not kept.
 /// Add what was being done with `format!` where the cause alone would not explain it.
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
