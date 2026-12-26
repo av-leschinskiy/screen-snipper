@@ -14,5 +14,5 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v32
-      # fmt, clippy, the release build with tests, and the docs check (flake.nix)
+      # fmt, clippy, the package with its tests, and the docs check (flake.nix)
       - run: nix flake check --print-build-logs

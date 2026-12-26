@@ -24,7 +24,7 @@ cargo test               # Run all tests
 cargo test <test_name>   # Run a single test
 cargo clippy --all-targets -- --deny warnings  # Lint as CI does
 cargo fmt                # Format the code
-nix flake check          # Run what CI runs: fmt, clippy, the release build with tests, and the docs check
+nix flake check          # Run what CI runs: fmt, clippy, the package with its tests, and the docs check
 doc-atoms tags           # List documentation topics
 doc-atoms check          # Check documentation atoms and links
 ```

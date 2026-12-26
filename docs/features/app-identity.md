@@ -53,30 +53,30 @@ icons even when an installed version has icons with the same names.
 
 ### Installation
 
-The owner's personal NixOS configuration (checkout `~/nixos-config-personal`)
-packages the application from this repository: it builds the binary, installs the
-desktop file, and copies `data/icons`. Its lock file pins the source revision. It
-also owns the keyboard shortcut and the entries in the dock and the app folder. To
-update the installed application, publish the change on `main` of this repository and
-run `nix-host update screen-snipper` there. The command changes only the lock file:
-commit it, then switch the system. The **Screen Snipper** section of its desktop
-documentation has the details.
+[flake.nix](../../flake.nix) defines the package: the binary, the desktop file, and
+`data/icons`. CI builds this same package.
+
+The owner's personal NixOS configuration (checkout `~/nixos-config-personal`) installs
+it as a flake input. Its lock file pins the revision. It also owns the keyboard shortcut
+and the entries in the dock and the app folder. To update the installed application,
+publish the change on `main` of this repository and run `nix-host update screen-snipper`
+there. The command changes only the lock file: commit it, then switch the system. The
+**Screen Snipper** section of its desktop documentation has the details.
+
+The configuration builds the package with its own nixpkgs, and CI with the one in
+[flake.lock](../../flake.lock). When the configuration moves to a new GTK version, run
+`nix flake update` here so that CI tests with it too.
 
 ## Invariants
 
 - **Keep filenames in `data/` consistent with `APP_ID` and `APP_NAME`.** GNOME
   uses the application ID to match a window to its launcher and icon. If the
   desktop file or application icon has a different name, the dock shows an
-  unnamed window with a generic icon.
+  unnamed window with a generic icon. The package build fails on such a mismatch.
 - **Coordinate `APP_ID` changes with the NixOS configuration.** Rename the desktop
-  file and PNGs here. There, update every mention of the old ID when you bump the
-  input: the package, the dock, and the app folder. If the command also changes,
-  update the keyboard shortcut at the same time. Until then, the lock file keeps
-  the system on the previous commit.
-- **Wrap the binary with `wrapGAppsHook4` in the package.** GTK aborts the whole
-  process when it cannot find its own GSettings schemas, which the dialog behind
-  **Window Border Color…** reads. The environment of a program started with a GNOME
-  keyboard shortcut does not contain them.
+  file and PNGs here. There, update the old ID in the dock and the app folder when you
+  bump the input. If the command also changes, update the keyboard shortcut at the
+  same time. Until then, the lock file keeps the system on the previous commit.
 - **Use only standard hicolor sizes for the application icon.** GNOME ignores
   directories for nonstandard sizes.
 - **Keep all desktop assets in `data/`.** The package installs them from this
