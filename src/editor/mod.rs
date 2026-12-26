@@ -19,6 +19,7 @@ use std::rc::Rc;
 use crate::clipboard;
 use crate::config::Config;
 use crate::geometry::{Point, Rect};
+use crate::help::keys;
 use crate::tools::brush::BrushTool;
 use crate::tools::AnnotationItem;
 use crate::{files, paths, view, Result};
@@ -111,13 +112,19 @@ pub fn open_editor(
     // in a much wider one
     let copy_btn = gtk::Button::builder()
         .icon_name(COPY_ICON)
-        .tooltip_text("Copy the screenshot with the drawing (Ctrl+C)")
+        .tooltip_text(format!(
+            "Copy the screenshot with the drawing ({})",
+            keys("win.copy")
+        ))
         .action_name("win.copy")
         .build();
     copy_btn.update_property(&[gtk::accessible::Property::Label("Copy")]);
     let copy_close_btn = gtk::Button::builder()
         .label("Copy and Close")
-        .tooltip_text("Copy the screenshot with the drawing and close the window (Ctrl+Shift+C)")
+        .tooltip_text(format!(
+            "Copy the screenshot with the drawing and close the window ({})",
+            keys("win.copy-and-close")
+        ))
         .action_name("win.copy-and-close")
         .css_classes(["suggested-action"])
         .build();
@@ -222,7 +229,7 @@ fn window_chrome(header: &libadwaita::HeaderBar, bottom_bar: &gtk::Box) -> (i32,
 
 /// Header bar: undo/redo on the left, the title in the middle, the zoom toggle
 /// and the menu on the right. Buttons are bound to window actions:
-/// sensitivity and shortcuts (`register_accels`) belong to the action.
+/// sensitivity and shortcuts (`help::SHORTCUTS`) belong to the action.
 fn build_header(
     window_title: &libadwaita::WindowTitle,
     zoom_label: &gtk::Label,
@@ -234,12 +241,12 @@ fn build_header(
 
     let undo_btn = gtk::Button::builder()
         .icon_name("edit-undo-symbolic")
-        .tooltip_text("Undo (Ctrl+Z)")
+        .tooltip_text(format!("Undo ({})", keys("win.undo")))
         .action_name("win.undo")
         .build();
     let redo_btn = gtk::Button::builder()
         .icon_name("edit-redo-symbolic")
-        .tooltip_text("Redo (Ctrl+Y / Ctrl+Shift+Z)")
+        .tooltip_text(format!("Redo ({})", keys("win.redo")))
         .action_name("win.redo")
         .build();
     header.pack_start(&undo_btn);
@@ -247,9 +254,10 @@ fn build_header(
     header.pack_end(
         &gtk::ToggleButton::builder()
             .child(zoom_label)
-            .tooltip_text(
-                "Fit / Actual Size (Ctrl+0). Ctrl+drag over the screenshot zooms into an area",
-            )
+            .tooltip_text(format!(
+                "Fit / Actual Size ({}). Ctrl+drag over the screenshot zooms into an area",
+                keys("win.actual-size")
+            ))
             .action_name("win.actual-size")
             .build(),
     );
@@ -689,33 +697,6 @@ fn confirm_close_unsaved(window: &libadwaita::ApplicationWindow, error: &dyn std
             win.destroy();
         }
     });
-}
-
-/// Shortcuts for the editor actions; the actions belong to each window (`win.*`).
-pub fn register_accels(app: &libadwaita::Application) {
-    app.set_accels_for_action("win.undo", &["<Control>z"]);
-    // GTK matches shortcuts against the Latin layout, but with Shift only in the
-    // current one, so Ctrl+Shift+Z in the Russian layout is a separate entry
-    app.set_accels_for_action(
-        "win.redo",
-        &[
-            "<Control><Shift>z",
-            "<Control><Shift>Cyrillic_ya",
-            "<Control>y",
-        ],
-    );
-    app.set_accels_for_action("win.copy", &["<Control>c"]);
-    app.set_accels_for_action(
-        "win.copy-and-close",
-        &["<Control><Shift>c", "<Control><Shift>Cyrillic_es"],
-    );
-    app.set_accels_for_action("win.save", &["<Control>s"]);
-    app.set_accels_for_action("win.actual-size", &["<Control>0"]);
-    app.set_accels_for_action(
-        "win.zoom-in",
-        &["<Control>plus", "<Control>equal", "<Control>KP_Add"],
-    );
-    app.set_accels_for_action("win.zoom-out", &["<Control>minus", "<Control>KP_Subtract"]);
 }
 
 #[derive(Clone)]

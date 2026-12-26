@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 
 use crate::editor::{self, EditorOptions};
+use crate::help::keys;
 use crate::{clipboard, files, paths, Result};
 use canvas::Canvas;
 
@@ -23,12 +24,6 @@ thread_local! {
     // The open board of the process; its window handlers own the canvas
     static OPEN: RefCell<Option<(glib::WeakRef<libadwaita::ApplicationWindow>, Weak<Canvas>)>> =
         const { RefCell::new(None) };
-}
-
-/// Shortcuts for the board actions (`win.*` of its window).
-pub fn register_accels(app: &libadwaita::Application) {
-    app.set_accels_for_action("win.paste", &["<Control>v"]);
-    app.set_accels_for_action("win.delete", &["Delete"]);
 }
 
 /// Puts an image on the board, opening it if needed.
@@ -63,13 +58,19 @@ fn build_window(app: &libadwaita::Application) -> Rc<Canvas> {
     // === Header buttons: bound to the actions, which switch them on and off ===
     let paste_btn = gtk::Button::builder()
         .icon_name("edit-paste-symbolic")
-        .tooltip_text("Paste an image from the clipboard (Ctrl+V)")
+        .tooltip_text(format!(
+            "Paste an image from the clipboard ({})",
+            keys("win.paste")
+        ))
         .action_name("win.paste")
         .build();
     paste_btn.update_property(&[gtk::accessible::Property::Label("Paste")]);
     let delete_btn = gtk::Button::builder()
         .icon_name("user-trash-symbolic")
-        .tooltip_text("Remove the selected piece (Delete)")
+        .tooltip_text(format!(
+            "Remove the selected piece ({})",
+            keys("win.delete")
+        ))
         .action_name("win.delete")
         .build();
     delete_btn.update_property(&[gtk::accessible::Property::Label("Remove")]);
@@ -80,7 +81,7 @@ fn build_window(app: &libadwaita::Application) -> Rc<Canvas> {
         .css_classes(["suggested-action"])
         .build();
 
-    // === Actions: paste (Ctrl+V), remove the selected piece (Delete), combine ===
+    // === Actions: paste, remove the selected piece, combine ===
     let combine_action = gio::SimpleAction::new("combine", None);
     {
         let (app, canvas, window, toasts) = (

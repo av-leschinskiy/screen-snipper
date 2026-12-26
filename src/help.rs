@@ -11,22 +11,56 @@ const GUIDE_FILE: &str = "guide.md";
 const SHORTCUTS_MARKER: &str = "<!-- shortcuts -->";
 const SCREENSHOTS_DIR_MARKER: &str = "<!-- screenshots-dir -->";
 
-/// Actions listed in the shortcuts table; the keys come from the app accels.
-const SHORTCUTS: &[(&str, &str)] = &[
-    ("win.undo", "Undo"),
-    ("win.redo", "Redo"),
-    ("win.copy", "Copy the screenshot with the drawing"),
+/// Every keyboard shortcut: action, keys, description in the guide. Registration, the
+/// guide and the tooltips take the keys from here.
+///
+/// GTK matches shortcuts against the Latin layout, but with Shift only in the current
+/// one, so Ctrl+Shift+Z in the Russian layout is a separate entry. It is the same key,
+/// so the user sees only the Latin one.
+const SHORTCUTS: &[(&str, &[&str], &str)] = &[
+    ("win.undo", &["<Control>z"], "Undo"),
+    (
+        "win.redo",
+        &[
+            "<Control><Shift>z",
+            "<Control><Shift>Cyrillic_ya",
+            "<Control>y",
+        ],
+        "Redo",
+    ),
+    (
+        "win.copy",
+        &["<Control>c"],
+        "Copy the screenshot with the drawing",
+    ),
     (
         "win.copy-and-close",
+        &["<Control><Shift>c", "<Control><Shift>Cyrillic_es"],
         "Copy the screenshot with the drawing and close the window",
     ),
-    ("win.save", "Save without closing"),
-    ("win.actual-size", "Switch between fit and actual size"),
-    ("win.zoom-in", "Zoom in"),
-    ("win.zoom-out", "Zoom out"),
-    ("win.paste", "Paste an image on the board"),
-    ("win.delete", "Remove the selected mark or board piece"),
-    ("app.help", "Open this guide"),
+    ("win.save", &["<Control>s"], "Save without closing"),
+    (
+        "win.actual-size",
+        &["<Control>0"],
+        "Switch between fit and actual size",
+    ),
+    (
+        "win.zoom-in",
+        &["<Control>plus", "<Control>equal", "<Control>KP_Add"],
+        "Zoom in",
+    ),
+    (
+        "win.zoom-out",
+        &["<Control>minus", "<Control>KP_Subtract"],
+        "Zoom out",
+    ),
+    ("win.paste", &["<Control>v"], "Paste an image on the board"),
+    (
+        "win.delete",
+        &["Delete"],
+        "Remove the selected mark or board piece",
+    ),
+    ("app.help", &["F1"], "Open this guide"),
 ];
 
 const PAGE_STYLE: &str = "
@@ -55,13 +89,24 @@ pub fn register(app: &libadwaita::Application) {
         });
     }
     app.add_action(&action);
-    app.set_accels_for_action("app.help", &["F1"]);
+    for (action, keys, _) in SHORTCUTS {
+        app.set_accels_for_action(action, keys);
+    }
+}
+
+/// The keys of an action for a tooltip, as GTK names them: "Ctrl+Z".
+pub fn keys(action: &str) -> String {
+    let (_, keys, _) = SHORTCUTS
+        .iter()
+        .find(|(name, ..)| *name == action)
+        .expect("the action has a shortcut");
+    labels(keys).join(" / ")
 }
 
 fn show(app: &libadwaita::Application) {
     let markdown = fill(
         guide(),
-        &shortcuts_table(app),
+        &shortcuts_table(),
         &crate::paths::screenshots_dir().display().to_string(),
     );
     let dir = gtk::glib::user_cache_dir()
@@ -107,21 +152,25 @@ fn fill(guide: &str, shortcuts: &str, screenshots_dir: &str) -> String {
         .replace(SCREENSHOTS_DIR_MARKER, &format!("`{screenshots_dir}`"))
 }
 
-/// Markdown table of the shortcuts the app actually has registered.
-fn shortcuts_table(app: &libadwaita::Application) -> String {
+/// Markdown table of the shortcuts.
+fn shortcuts_table() -> String {
     let mut table = String::from("| Action | Keys |\n| --- | --- |\n");
-    for (action, description) in SHORTCUTS {
-        let keys: Vec<String> = app
-            .accels_for_action(action)
+    for (_, keys, description) in SHORTCUTS {
+        let keys: Vec<String> = labels(keys)
             .iter()
-            .filter_map(gtk::accelerator_parse)
-            .map(|(key, mods)| format!("<kbd>{}</kbd>", gtk::accelerator_get_label(key, mods)))
+            .map(|label| format!("<kbd>{label}</kbd>"))
             .collect();
-        if !keys.is_empty() {
-            table += &format!("| {description} | {} |\n", keys.join(" or "));
-        }
+        table += &format!("| {description} | {} |\n", keys.join(" or "));
     }
     table
+}
+
+fn labels(keys: &[&str]) -> Vec<String> {
+    keys.iter()
+        .filter(|key| !key.contains("Cyrillic"))
+        .filter_map(|key| gtk::accelerator_parse(*key))
+        .map(|(key, mods)| gtk::accelerator_get_label(key, mods).into())
+        .collect()
 }
 
 fn to_html(markdown: &str) -> String {

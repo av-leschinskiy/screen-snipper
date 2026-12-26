@@ -48,7 +48,7 @@ The other modules in `editor/` and `board/` connect this logic to widgets.
 - **Application identity.** See the [guide to the name, icons, desktop file, and installation](docs/features/app-identity.md).
 - **Errors.** Functions that can fail in more than one way return `crate::Result`, so `?` works on I/O, Cairo, GLib, and portal errors alike. Add what was being done with `.map_err(|e| format!(...))` where the cause alone would not explain the failure. Show the error in a toast when a window exists. Otherwise, print it to stderr.
 - **Testable logic.** Add GTK-independent behavior and its tests to the logic modules. Keep window handlers focused on widget interactions.
-- **Keyboard shortcuts.** Use `win.*` window actions and the module's `register_accels` function. GTK matches Latin-letter shortcuts across keyboard layouts. See `editor::register_accels` for exceptions involving Shift.
+- **Keyboard shortcuts.** Use `win.*` window actions and list their keys in `SHORTCUTS` in `src/help.rs`. The guide shows them from there, and tooltips take them through `help::keys`. GTK matches Latin-letter shortcuts across keyboard layouts, except with Shift: see the comment at the table.
 - **Process lifetime.** Windows, an active capture (`start_capture` in `src/capture.rs`), the launch of the guide (`src/help.rs`), and ownership of clipboard content (`hold_while_clipboard_is_ours` in `src/clipboard.rs`) keep the process alive. On Wayland, the source process owns the clipboard, so its contents disappear when that process exits. If the last window closes while the application owns the clipboard, the process keeps running until another application takes ownership.
 
 ## Documentation
@@ -59,7 +59,7 @@ The other modules in `editor/` and `board/` connect this logic to widgets.
 - Update affected atoms alongside the code. Add an atom for a rule, invariant, or design decision that the code alone cannot explain and no atom holds. Name the atoms you relied on in the change description.
 - After editing `docs/`, run `doc-atoms generate` and `doc-atoms check`. Commit the generated index and Obsidian views with the change.
 
-Keep the user guide in `help/guide.md`, outside the atom collection and in English to match the interface. The binary embeds the guide, and F1 opens it through `src/help.rs`. Use placeholders for values defined in code, such as shortcuts and the screenshot directory. `help.rs` fills them in when the guide opens. When adding an action with a shortcut, add it to `SHORTCUTS` in that file. The binary embeds the entire `help/` directory, including `help/images/`. Capture window screenshots with the current version and compress them using `oxipng`.
+Keep the user guide in `help/guide.md`, outside the atom collection and in English to match the interface. The binary embeds the guide, and F1 opens it through `src/help.rs`. Use placeholders for values defined in code, such as shortcuts and the screenshot directory. `help.rs` fills them in when the guide opens. The binary embeds the entire `help/` directory, including `help/images/`. Capture window screenshots with the current version and compress them using `oxipng`.
 
 ## Decision history
 

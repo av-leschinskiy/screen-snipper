@@ -69,8 +69,6 @@ fn main() -> gtk4::glib::ExitCode {
     // ahead of them: a build run from the sources shows its own icons, not those
     // of an installed version with the same names.
     app.connect_startup(|app| {
-        editor::register_accels(app);
-        board::register_accels(app);
         help::register(app);
         if let Some(display) = gtk::gdk::Display::default() {
             let theme = gtk::IconTheme::for_display(&display);

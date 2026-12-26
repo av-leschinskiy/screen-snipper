@@ -62,9 +62,10 @@ impl Canvas {
         let empty = libadwaita::StatusPage::builder()
             .icon_name("screen-snipper-board-symbolic")
             .title("Board Is Empty")
-            .description(
-                "Click “Add to Board” in a screenshot window or paste an image with Ctrl+V",
-            )
+            .description(format!(
+                "Click “Add to Board” in a screenshot window or paste an image with {}",
+                crate::help::keys("win.paste")
+            ))
             .build();
         let widget = gtk::Stack::builder().vexpand(true).build();
         widget.add_named(&empty, Some("empty"));
