@@ -123,16 +123,6 @@ pub struct TextAnnotation {
     pub size: f64,
 }
 
-/// Halo around the letters: dark around light colors, white around the rest —
-/// the text stays readable on any part of the screenshot.
-fn halo_color(color: Color) -> Color {
-    if color.luminance() > 0.6 {
-        Color::BLACK
-    } else {
-        Color::WHITE
-    }
-}
-
 impl TextAnnotation {
     /// Font size for a line width: the width picker sets the text size too,
     /// so the text matches the marks drawn with it.
@@ -165,7 +155,8 @@ impl TextAnnotation {
         let (layout, top) = self.layout();
         cr.move_to(self.x, top);
         pangocairo::functions::layout_path(cr, &layout);
-        halo_color(self.color).set_source(cr);
+        // The halo keeps the text readable on any part of the screenshot
+        self.color.contrasting().set_source(cr);
         cr.set_line_width(self.halo_width());
         cr.set_line_join(cairo::LineJoin::Round);
         let _ = cr.stroke_preserve();
@@ -323,14 +314,6 @@ mod tests {
         for scale in [0.5, 0.75, 0.9] {
             assert!((right_edge(scale) - right_edge(1.0)).abs() < 3.0);
         }
-    }
-
-    #[test]
-    fn test_halo_contrasts_with_the_text() {
-        let yellow = Color::new(1.0, 0.85, 0.0, 1.0);
-        let blue = Color::new(0.3, 0.5, 1.0, 1.0);
-        assert_eq!(halo_color(yellow), Color::BLACK);
-        assert_eq!(halo_color(blue), Color::WHITE);
     }
 
     #[test]

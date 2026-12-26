@@ -20,6 +20,7 @@ use crate::clipboard;
 use crate::config::Config;
 use crate::geometry::{Point, Rect};
 use crate::help::keys;
+use crate::report::report;
 use crate::tools::{AnnotationItem, Brush};
 use crate::{files, paths, view, Result};
 use document::{Crop, Document};
@@ -63,7 +64,7 @@ impl EditorOptions {
     }
 }
 
-/// Opens the editor; the error goes to whoever launched it (terminal or toast).
+/// Opens the editor; the caller shows the error to whoever asked for the window.
 pub fn open_editor(
     app: &libadwaita::Application,
     path: PathBuf,
@@ -153,9 +154,9 @@ pub fn open_editor(
     // Weak references: a handler holding its own window or widget forms a cycle
     // that GTK4 does not break on close — in a shared process that leaks the editor
     let editor = Editor {
-        state: state.clone(),
+        state,
         window: window.downgrade(),
-        filename: filename.clone(),
+        filename,
         da: drawing_area.downgrade(),
         window_title: window_title.downgrade(),
         zoom_label: zoom_label.downgrade(),
@@ -753,8 +754,9 @@ impl Editor {
                 self.state.borrow_mut().doc.redo()
             }
             Action::Copy => {
+                // Text typed until now joins the document here, and the end of typing
+                // brings the window in line
                 self.copy();
-                // State hasn't changed — no need to sync the window
                 return;
             }
             Action::CopyAndClose => {
@@ -914,8 +916,8 @@ impl Editor {
         Ok(())
     }
 
-    /// The finished picture; every way out of the editor takes it from here. Typed text
-    /// is part of it. An unfinished stroke would not be, so there is no picture then.
+    /// The finished picture for everything that leaves the editor. Typed text is part of
+    /// it. An unfinished stroke would not be, so there is no picture then.
     fn picture(&self) -> Result<cairo::ImageSurface> {
         self.finish_text();
         let st = self.state.borrow();
@@ -950,11 +952,13 @@ impl Editor {
             &[file.uri().as_str()],
             Some(&WidgetExt::display(&window).app_launch_context()),
         );
-        let editor = self.clone();
+        // Telegram may answer after this window, maybe the last one, is closed
+        let hold = window.application().map(|app| app.hold());
         glib::spawn_future_local(async move {
             if let Err(e) = launch.await {
-                editor.toast(&format!("Couldn't open Telegram: {e}"));
+                report("Couldn't open Telegram", &e);
             }
+            drop(hold);
         });
         Ok(())
     }
@@ -1146,7 +1150,8 @@ impl Editor {
     }
 }
 
-/// Dashed frame around the live mark: shows which mark a drag would move.
+/// Dashed frame around the live mark: the one Delete removes and, unless it is a
+/// stroke, a drag moves.
 fn draw_selection_frame(cr: &cairo::Context, item: &AnnotationItem, scale: f64) {
     let frame = item.bounds().expanded(SELECTION_PAD_PX / scale);
     draw_dashed_frame(cr, frame, scale);

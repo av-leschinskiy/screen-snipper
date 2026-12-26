@@ -5,7 +5,7 @@ use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::style::{persist_config, COLOR_PALETTE, COLOR_POPOVER_BTN_SIZE};
+use super::style::{color_class, persist_config, COLOR_PALETTE, COLOR_POPOVER_BTN_SIZE};
 use super::{ActiveTool, EditorState};
 use crate::color::Color;
 
@@ -28,13 +28,13 @@ const LINE_WIDTHS: &[f64] = &[1.0, 2.0, 4.0, 8.0];
 
 /// Palette preset button: the color comes from its CSS class, the name is for the
 /// tooltip and screen readers, which can't see the color.
-fn color_button(name: &str, css_class: &str) -> gtk::Button {
+fn color_button(name: &str) -> gtk::Button {
     // The check mark of the current choice: `mark_current` shows it
     let check = gtk::Image::from_icon_name(CURRENT_ICON);
     check.set_visible(false);
     let btn = gtk::Button::builder()
         .tooltip_text(name)
-        .css_classes([css_class])
+        .css_classes([color_class(name)])
         .child(&check)
         .build();
     btn.set_size_request(COLOR_POPOVER_BTN_SIZE, COLOR_POPOVER_BTN_SIZE);
@@ -191,7 +191,7 @@ pub(super) fn build_bottom_bar(
         .build();
 
     for &(name, color) in COLOR_PALETTE {
-        let btn = color_button(name, &format!("screen-snipper-color-{name}"));
+        let btn = color_button(name);
 
         let state = state.clone();
         let popover = popover.downgrade();

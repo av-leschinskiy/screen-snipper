@@ -9,8 +9,6 @@ use crate::report::report;
 
 // Window accent border width
 pub(super) const WINDOW_BORDER_WIDTH: i32 = 3;
-// A swatch brighter than this gets a black check mark, a darker one a white
-const LIGHT_SWATCH: f32 = 0.6;
 // Palette button size
 pub(super) const COLOR_POPOVER_BTN_SIZE: i32 = 32;
 // Color palette (name for the CSS class and tooltip, color)
@@ -86,7 +84,7 @@ pub(super) fn register_css(border_color: Color) {
 
     let mut palette = String::new();
     for &(name, color) in COLOR_PALETTE {
-        palette += &color_button_css(&format!("button.screen-snipper-color-{name}"), color);
+        palette += &color_button_css(name, color);
     }
     let palette_css = gtk::CssProvider::new();
     palette_css.load_from_string(&palette);
@@ -98,18 +96,18 @@ pub(super) fn register_css(border_color: Color) {
     BORDER_CSS.set(Some(border_css));
 }
 
-fn color_button_css(class: &str, color: Color) -> String {
+/// CSS class of the palette button with this color.
+pub(super) fn color_class(name: &str) -> String {
+    format!("screen-snipper-color-{name}")
+}
+
+fn color_button_css(name: &str, color: Color) -> String {
     // The check mark of the current choice is drawn in the text color
-    let mark = if color.luminance() > LIGHT_SWATCH {
-        "black"
-    } else {
-        "white"
-    };
     format!(
-        "{} {{ background: {}; color: {}; border-radius: 4px; min-width: {}px; min-height: {}px; padding: 0; }}",
-        class,
+        "button.{} {{ background: {}; color: {}; border-radius: 4px; min-width: {}px; min-height: {}px; padding: 0; }}",
+        color_class(name),
         color.hex(),
-        mark,
+        color.contrasting().hex(),
         COLOR_POPOVER_BTN_SIZE,
         COLOR_POPOVER_BTN_SIZE,
     )

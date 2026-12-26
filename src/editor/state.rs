@@ -95,8 +95,8 @@ pub(super) struct EditorState {
     last_drawing_tool: ActiveTool,
     pub(super) brush: Brush,
     pub(super) gesture: Gesture,
-    // The mark added last stays live: it can be moved, removed or retyped until
-    // another one is started
+    // The mark added last stays live until another one is started: it can be removed,
+    // a rectangle or text also moved, text also retyped
     selected: Option<usize>,
     // Set zoom; None — the image fits the window
     pub(super) zoom: Option<f64>,

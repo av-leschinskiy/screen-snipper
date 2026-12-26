@@ -12,8 +12,13 @@ pub fn paper(collage: &Collage) -> Option<Rect> {
     collage.bounds().map(|bounds| bounds.expanded(MARGIN))
 }
 
-/// Paints fragments in z-order in collage coordinates (1:1).
-pub fn paint_fragments(cr: &cairo::Context, collage: &Collage) -> Result<(), cairo::Error> {
+/// Paints the paper and the fragments on it in z-order, in collage coordinates: the
+/// board and the final image are the same picture.
+pub fn paint(cr: &cairo::Context, collage: &Collage) -> Result<(), cairo::Error> {
+    let paper = paper(collage).unwrap_or_default();
+    cr.set_source_rgb(1.0, 1.0, 1.0);
+    cr.rectangle(paper.x, paper.y, paper.w, paper.h);
+    cr.fill()?;
     for f in collage.fragments() {
         cr.set_source_surface(&f.surface, f.x, f.y)?;
         cr.paint()?;
@@ -27,10 +32,8 @@ pub fn render(collage: &Collage) -> Result<cairo::ImageSurface, cairo::Error> {
     let (w, h) = (paper.w.ceil() as i32, paper.h.ceil() as i32);
     let out = cairo::ImageSurface::create(cairo::Format::ARgb32, w, h)?;
     let cr = cairo::Context::new(&out)?;
-    cr.set_source_rgb(1.0, 1.0, 1.0);
-    cr.paint()?;
     cr.translate(-paper.x, -paper.y);
-    paint_fragments(&cr, collage)?;
+    paint(&cr, collage)?;
     drop(cr);
     Ok(out)
 }

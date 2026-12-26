@@ -25,8 +25,17 @@ impl Color {
     }
 
     /// Perceived brightness: 0 for black, 1 for white.
-    pub fn luminance(self) -> f32 {
+    fn luminance(self) -> f32 {
         0.2126 * self.r + 0.7152 * self.g + 0.0722 * self.b
+    }
+
+    /// Black on a light color, white on a dark one.
+    pub fn contrasting(self) -> Self {
+        if self.luminance() > 0.6 {
+            Self::BLACK
+        } else {
+            Self::WHITE
+        }
     }
 
     /// Makes the color the source of what `cr` draws next.
@@ -67,6 +76,12 @@ mod tests {
         let json = serde_json::to_string(&color).unwrap();
         assert_eq!(json, "[1.0,0.2,0.2,1.0]");
         assert_eq!(serde_json::from_str::<Color>(&json).unwrap(), color);
+    }
+
+    #[test]
+    fn test_contrasting_is_black_only_on_light_colors() {
+        assert_eq!(Color::new(1.0, 0.85, 0.0, 1.0).contrasting(), Color::BLACK);
+        assert_eq!(Color::new(0.3, 0.5, 1.0, 1.0).contrasting(), Color::WHITE);
     }
 
     #[test]

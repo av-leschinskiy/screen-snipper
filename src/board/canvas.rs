@@ -131,12 +131,7 @@ impl Canvas {
         cr.scale(view.scale, view.scale);
         cr.translate(-view.origin.0, -view.origin.1);
 
-        if let Some(paper) = render::paper(&collage) {
-            cr.set_source_rgb(1.0, 1.0, 1.0);
-            cr.rectangle(paper.x, paper.y, paper.w, paper.h);
-            let _ = cr.fill();
-        }
-        if let Err(e) = render::paint_fragments(cr, &collage) {
+        if let Err(e) = render::paint(cr, &collage) {
             eprintln!("Failed to draw collage: {e}");
         }
         if let Some(r) = collage.selected().map(|i| collage.fragments()[i].rect()) {

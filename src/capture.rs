@@ -44,7 +44,8 @@ async fn take_portal_screenshot() -> Result<Option<PathBuf>> {
     let request = Screenshot::request().interactive(true).send().await;
     let screenshot = match request.and_then(|request| request.response()) {
         Ok(screenshot) => screenshot,
-        // GNOME answers Other, not Cancelled, when the overlay is closed
+        // GNOME answers Other, not Cancelled, when the overlay is closed. It answers the
+        // same when it could not save the file; only its own journal tells the two apart
         Err(ashpd::Error::Response(_)) => return Ok(None),
         Err(e) => return Err(e.into()),
     };
