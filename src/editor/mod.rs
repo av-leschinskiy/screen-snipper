@@ -346,7 +346,7 @@ fn draw_canvas(cr: &cairo::Context, state: &EditorState, da: &gtk::DrawingArea) 
 
     // A mark being moved or retyped is drawn below in its new form
     let skip = state.hidden_mark();
-    if let Err(e) = state.doc.paint_except(cr, skip, scale * device_scale > 1.0) {
+    if let Err(e) = state.doc.paint(cr, skip, scale * device_scale > 1.0) {
         eprintln!("Failed to draw: {e}");
     }
     draw_gesture(cr, state, scale);
