@@ -26,7 +26,7 @@ pub(super) enum ActiveTool {
 }
 
 impl ActiveTool {
-    /// Target of the `win.tool` action: the tool buttons and shortcuts switch tools through it.
+    /// Target of the `win.tool` action: the tool buttons switch tools through it.
     pub(super) fn name(self) -> &'static str {
         match self {
             ActiveTool::Brush => "brush",

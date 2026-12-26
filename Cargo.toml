@@ -2,15 +2,13 @@
 name = "screen-snipper"
 version = "0.1.0"
 edition = "2021"
-# The newest minimum among the dependencies (zvariant); clippy checks our code against it
-rust-version = "1.87"
 
 [dependencies]
 gtk4 = { version = "0.9", features = ["v4_16"] }
 libadwaita = { version = "0.7", features = ["v1_6"] }
 ashpd = { version = "0.11", features = ["gtk4"] }
-# gtk4 re-exports gdk, gio, glib and cairo. cairo-rs and gio are named here only to turn
-# on features: PNG support, and the GLib 2.80 API (printerr_literal)
+# cairo-rs draws in the modules without GTK and needs PNG support. gio is named to turn on
+# the GLib 2.80 API (printerr_literal)
 cairo-rs = { version = "0.20", features = ["png"] }
 clap = { version = "4", features = ["derive"] }
 chrono = "0.4"

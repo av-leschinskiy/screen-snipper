@@ -23,10 +23,7 @@ const APP_NAME: &str = "screen-snipper";
 const APP_ID: &str = "dev.screensnipper.app";
 
 #[derive(Parser)]
-#[command(
-    name = "screen-snipper",
-    about = "Screenshots with annotations for GNOME/Wayland"
-)]
+#[command(about = "Screenshots with annotations for GNOME/Wayland")]
 struct Cli {
     #[command(subcommand)]
     command: Option<Commands>,

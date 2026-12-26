@@ -796,7 +796,7 @@ struct Editor {
     text_entry: glib::WeakRef<gtk::Entry>,
     text_popover: glib::WeakRef<gtk::Popover>,
     scroller: glib::WeakRef<gtk::ScrolledWindow>,
-    // Successful copies so far: only the latest one's timer restores the label
+    // Successful copies so far: only the latest one's timer restores the icon
     copies: Rc<std::cell::Cell<u32>>,
     // Held by the save in progress: saves take turns, so an earlier picture never
     // lands in the file after a later one

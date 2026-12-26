@@ -5,8 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 Screen Snipper is a screenshot and annotation tool written in Rust for GNOME on Wayland.
-The command name, application ID, screenshot directory, and configuration follow the
-`APP_NAME` and `APP_ID` constants in `src/main.rs`. Before 2026-10-11, the
+The package name in `Cargo.toml` sets the command name. Directories, icons, and the
+application ID follow `APP_NAME` and `APP_ID` in `src/main.rs`. Before 2026-10-11, the
 application was called `snip`. It does not migrate data from the old installation.
 
 - `screen-snipper` captures a screenshot through the XDG Desktop Portal. Select a region to crop the image and open it in the editor.
@@ -23,7 +23,7 @@ cargo run -- edit <path> # Edit an existing image
 cargo run -- board       # Open the collage board
 cargo test               # Run all tests
 cargo test <test_name>   # Run a single test
-cargo clippy             # Lint
+cargo clippy --all-targets -- --deny warnings  # Lint as CI does
 cargo fmt                # Format the code
 nix flake check          # Run what CI runs: fmt, clippy, the release build with tests, and the docs check
 doc-atoms tags           # List documentation topics
@@ -31,6 +31,8 @@ doc-atoms check          # Check documentation atoms and links
 ```
 
 Build inside `nix develop`. The build requires pkg-config and the GTK4 libraries from the Nix shell. The shell also provides the pinned `doc-atoms` checker.
+
+All launches share one process, so `cargo run` hands its command over to an installed Screen Snipper that is still running, and the old code runs. Close its windows first. For `edit` and `board`, a private bus also works: `dbus-run-session -- cargo run -- board`. It still uses the real configuration and screenshot directory.
 
 ## Architecture
 
