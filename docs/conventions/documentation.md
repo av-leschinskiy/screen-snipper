@@ -15,9 +15,9 @@ kind of answer to expect.
 | `docs/conventions/` | A rule, where it applies, why it exists, and how to verify it |
 | `docs/features/` | Observable behavior, the current model, and the invariants to preserve |
 
-When adding a kind, list its directory here in backticks and add an outline to
-the [template](../_template.md). The [pinned checker](../../vendor/doc-atoms/default.nix)
-uses the [project settings](../_config.json) to validate the directories in this file.
+When adding a kind, list its directory here in backticks. The
+[pinned checker](../../vendor/doc-atoms/default.nix) uses the
+[project settings](../_config.json) to validate the directories in this file.
 
 Give each question one owner. Frontmatter holds a unique `title`, a
 `description` that says what the atom covers and when to read it, and `tags`
@@ -42,16 +42,14 @@ doc-atoms tags
 doc-atoms search icons packaging
 ```
 
-The first command lists every tag with its meaning and atom count. Pick the few
-tags that name what the task changes and pass them together. Atoms with
-more matching tags come first. Fewer total tags break ties. Use `--all`
-to require every requested tag or omit the tags to list every atom. Read each
-atom whose description fits the task and follow its links. The
-[topic index](../README.md) shows the same grouping for browsing.
+Pick the few tags that name what the task changes and pass them together. Read
+each atom whose description fits the task and follow its links. The
+[topic index](../README.md) shows the same grouping for browsing, and
+`doc-atoms guide` explains the tool itself.
 
 Update an atom in the change that alters its rule or invariant. For a new
-topic, copy the template to a kebab-case filename in the directory for its
-kind, keep the matching outline, and remove the prompts. Tag an atom for the
+topic, run `doc-atoms new feature <slug>` or `doc-atoms new convention <slug>`,
+keep the outline, and replace the prompts. Tag an atom for the
 work that needs it, not for every area it mentions. Add a dictionary entry
 together with its first use. Split an atom by question before it reaches the
 body size limit that the checker defines. Repair incoming links after moving or
@@ -72,9 +70,7 @@ doc-atoms check
 ```
 
 `generate` rewrites the topic index and the [Obsidian views](../docs.base) from
-frontmatter. Commit both with the change. `check` validates the frontmatter
-fields, known and used tags, unique titles and headings, body length, and the
-documented layout, and it fails on a stale index. It also resolves local link
-targets and anchors in `docs/`, the README, and AGENTS.md. Each passing check
-prints a line ending in `OK`. During review, confirm that each atom answers one
-question and that the checks it names exist.
+frontmatter. Commit both with the change. `check` fails on a stale index, on a
+broken rule of the collection, and on a dead link in `docs/`, `help/`, the README,
+or AGENTS.md. During review, confirm that each atom answers one question and that
+the checks it names exist.

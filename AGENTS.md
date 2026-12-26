@@ -36,20 +36,17 @@ Build inside `nix develop`. The build requires pkg-config and the GTK4 libraries
 
 Each module in `src/` begins with a `//!` comment describing its purpose.
 Keep `color`, `geometry`, `view`, `editor/document`, `editor/state`, `board/model`, `board/render`, and `tools` independent of GTK.
-The window modules (`editor/mod`, `board/mod`, and `board/canvas`) connect this logic to widgets.
+The other modules in `editor/` and `board/` connect this logic to widgets.
 
 ### Implementation patterns
 
-- **GTK state.** GTK closures share ownership of `EditorState` through `Rc<RefCell<EditorState>>`. The `RefCell` provides interior mutability.
 - **Async I/O.** A Tokio runtime supports D-Bus I/O for zbus and ashpd. Futures run on the GLib executor through `glib::spawn_future_local`. Slow file work runs on a worker thread through `gio::spawn_blocking`: the editor draws the picture on the main thread and hands only its pixels to the worker that encodes and writes the PNG. A window closed with unsaved changes hides at once and is destroyed when the file is written.
-- **Annotation tools.** New tools implement the `Annotation` trait and its `draw(cr)` method. `BrushTool` is a state machine whose `release()` method returns `Option<Stroke>`.
-- **Coordinates.** The editor scales the canvas. Convert pointer coordinates to image coordinates with `screen_to_image` in `src/editor/mod.rs`, which applies the `View` from `src/view.rs`.
 - **Single instance.** All windows share one long-lived process (`src/main.rs`), so **Add to Board** can send an image directly to the open board. Calling `app.quit()` would close every window, including the board. Resolve relative paths against the invoking process's working directory. Handlers must hold weak references to their window and ancestor widgets. GTK4 leaves reference cycles intact on close, which would keep both the window and its image in memory. Dynamic CSS applies process-wide. Use one provider for shared settings and draw per-window state, such as brush color, in the widget.
 - **Application identity.** See the [guide to the name, icons, desktop file, and installation](docs/features/app-identity.md).
 - **Errors.** Functions that can fail in more than one way return `error::Result`, so `?` works on I/O, Cairo, GLib, and portal errors alike. Add what was being done with `.context(...)` where the cause alone would not explain the failure. Show the error in a toast when a window exists. Otherwise, print it to stderr.
 - **Testable logic.** Add GTK-independent behavior and its tests to the logic modules. Keep window handlers focused on widget interactions.
 - **Keyboard shortcuts.** Use `win.*` window actions and the module's `register_accels` function. GTK matches Latin-letter shortcuts across keyboard layouts. See `editor::register_accels` for exceptions involving Shift.
-- **Collage board.** Drawing takes place in the regular editor after **Combine**. On Wayland, the source process owns the clipboard, so its contents disappear when that process exits. Windows, an active capture (`start_capture` in `src/capture.rs`), and ownership of clipboard content (`hold_while_clipboard_is_ours` in `src/clipboard.rs`) keep the process alive. If the last window closes while the application owns the clipboard, the process keeps running until another application takes ownership.
+- **Process lifetime.** Windows, an active capture (`start_capture` in `src/capture.rs`), the launch of the guide (`src/help.rs`), and ownership of clipboard content (`hold_while_clipboard_is_ours` in `src/clipboard.rs`) keep the process alive. On Wayland, the source process owns the clipboard, so its contents disappear when that process exits. If the last window closes while the application owns the clipboard, the process keeps running until another application takes ownership.
 
 ## Documentation
 

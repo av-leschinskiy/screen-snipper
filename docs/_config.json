@@ -1,5 +1,5 @@
 {
   "navigation": true,
   "layout": true,
-  "template": true
+  "extraLinks": ["help/**/*.md"]
 }
