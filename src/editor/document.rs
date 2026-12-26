@@ -1,6 +1,6 @@
 //! Screenshot with a drawing, without GTK: annotations, their later changes and crops,
 //! undo/redo history, unsaved-changes mark and the final image.
-use crate::tools::{Annotation, AnnotationItem};
+use crate::tools::AnnotationItem;
 
 /// The kept part of the original screenshot, in its pixels. Annotations stay in
 /// the coordinates of the original, so undoing a crop brings everything back.

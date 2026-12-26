@@ -18,11 +18,10 @@ use std::rc::Rc;
 
 use crate::clipboard;
 use crate::config::Config;
-use crate::error::{Context, Error, Result};
 use crate::geometry::{Point, Rect};
 use crate::tools::brush::BrushTool;
-use crate::tools::{Annotation, AnnotationItem};
-use crate::{files, paths, view};
+use crate::tools::AnnotationItem;
+use crate::{files, paths, view, Result};
 use document::Document;
 use panels::{build_bottom_bar, build_header_menu};
 use state::{ActiveTool, EditorState, Effect, Gesture, SELECTION_PAD_PX};
@@ -45,7 +44,7 @@ const TELEGRAM_DESKTOP_ID: &str = "org.telegram.desktop.desktop";
 // Its icon is a full-color app icon: at the usual 16 px it is hard to make out
 const TELEGRAM_ICON_SIZE: i32 = 22;
 // An action that outlived its window has nowhere to work
-const WINDOW_CLOSED: Error = Error::Message("window closed");
+const WINDOW_CLOSED: &str = "window closed";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EditorOptions {
@@ -71,9 +70,9 @@ pub fn open_editor(
     options: EditorOptions,
 ) -> Result<()> {
     let mut file =
-        std::fs::File::open(&path).context(format_args!("Couldn't open {}", path.display()))?;
+        std::fs::File::open(&path).map_err(|e| format!("Couldn't open {}: {e}", path.display()))?;
     let surface = cairo::ImageSurface::create_from_png(&mut file)
-        .context(format_args!("Couldn't read PNG {}", path.display()))?;
+        .map_err(|e| format!("Couldn't read PNG {}: {e}", path.display()))?;
     let (img_w, img_h) = (surface.width(), surface.height());
 
     let cfg = Config::load();
@@ -689,7 +688,7 @@ fn connect_autosave(editor: &Editor, window: &libadwaita::ApplicationWindow) {
                     Ok(()) => win.destroy(),
                     Err(e) => {
                         win.present();
-                        confirm_close_unsaved(&win, &editor.state, &e);
+                        confirm_close_unsaved(&win, &editor.state, &*e);
                     }
                 }
             });
@@ -713,7 +712,7 @@ fn smallest_monitor() -> Option<(i32, i32)> {
 fn confirm_close_unsaved(
     window: &libadwaita::ApplicationWindow,
     state: &Rc<RefCell<EditorState>>,
-    error: &Error,
+    error: &dyn std::error::Error,
 ) {
     let dialog = libadwaita::AlertDialog::new(
         Some("Couldn't Save Drawing"),
@@ -964,7 +963,7 @@ impl Editor {
             let st = self.state.borrow();
             // An unfinished stroke would not reach the file
             if st.is_drawing() {
-                return Err(Error::Message("release the mouse button first"));
+                return Err("release the mouse button first".into());
             }
             // Only the pixels can cross to another thread
             let pixels = st.doc.render()?.take_data()?;
@@ -972,7 +971,7 @@ impl Editor {
         };
         gio::spawn_blocking(move || files::save_png(&pixels.into_inner(), &path))
             .await
-            .map_err(|_| Error::Message("the save stopped unexpectedly"))??;
+            .map_err(|_| "the save stopped unexpectedly")??;
         self.state.borrow_mut().doc.mark_saved(revision);
         Ok(())
     }

@@ -40,12 +40,12 @@ fn surface_to_texture(surface: &cairo::ImageSurface) -> Result<gdk::Texture, cai
 
 /// Copies texture pixels into a cairo surface. The default download format is
 /// B8G8R8A8 premultiplied, which on little-endian is exactly cairo ARGB32.
-pub fn texture_to_surface(texture: &gdk::Texture) -> Result<cairo::ImageSurface, cairo::Error> {
+pub fn texture_to_surface(texture: &gdk::Texture) -> crate::Result<cairo::ImageSurface> {
     let mut surface =
         cairo::ImageSurface::create(cairo::Format::ARgb32, texture.width(), texture.height())?;
     let stride = surface.stride() as usize;
     {
-        let mut data = surface.data().map_err(|_| cairo::Error::SurfaceFinished)?;
+        let mut data = surface.data()?;
         texture.download(&mut data, stride);
     }
     surface.mark_dirty();

@@ -3,8 +3,7 @@ use gtk4::gio::{self, prelude::FileExt};
 use gtk4::glib;
 use std::path::PathBuf;
 
-use crate::error::{Context, Result};
-use crate::{files, paths};
+use crate::{files, paths, Result};
 
 /// Runs the capture flow: GNOME screenshot dialog → copy into our folder → on_done(path).
 pub fn start_capture(app: &libadwaita::Application, on_done: impl Fn(PathBuf) + 'static) {
@@ -27,9 +26,11 @@ pub fn start_capture(app: &libadwaita::Application, on_done: impl Fn(PathBuf) + 
 async fn capture_to_file() -> Result<PathBuf> {
     let uri = take_portal_screenshot()
         .await
-        .context("Portal screenshot cancelled or failed")?;
-    let path = paths::new_screenshot_path().context("Failed to create screenshot path")?;
-    files::copy_file(&uri_to_path(&uri), &path).context("Failed to copy screenshot")?;
+        .map_err(|e| format!("Portal screenshot cancelled or failed: {e}"))?;
+    let path = paths::new_screenshot_path()
+        .map_err(|e| format!("Failed to create screenshot path: {e}"))?;
+    files::copy_file(&uri_to_path(&uri), &path)
+        .map_err(|e| format!("Failed to copy screenshot: {e}"))?;
     Ok(path)
 }
 

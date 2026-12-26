@@ -13,8 +13,7 @@ use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 
 use crate::editor::{self, EditorOptions};
-use crate::error::{Error, Result};
-use crate::{clipboard, files, paths};
+use crate::{clipboard, files, paths, Result};
 use canvas::Canvas;
 
 const DEFAULT_WIDTH: i32 = 1400;
@@ -196,8 +195,8 @@ async fn read_image(clipboard: &gdk::Clipboard) -> Result<cairo::ImageSurface> {
     let texture = clipboard
         .read_texture_future()
         .await?
-        .ok_or(Error::Message("no image in the clipboard"))?;
-    Ok(clipboard::texture_to_surface(&texture)?)
+        .ok_or("no image in the clipboard")?;
+    clipboard::texture_to_surface(&texture)
 }
 
 /// Renders the collage into a new screenshot file.

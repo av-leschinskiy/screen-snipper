@@ -9,11 +9,6 @@ use pangocairo::prelude::*;
 use crate::color::Color;
 use crate::geometry::{Point, Rect};
 
-/// A single annotation (finished stroke, shape, etc.)
-pub trait Annotation {
-    fn draw(&self, cr: &cairo::Context);
-}
-
 /// Brush stroke — points with a color and width; a finished stroke is drawn as a
 /// smooth curve through them.
 #[derive(Clone, Debug)]
@@ -53,10 +48,8 @@ impl Stroke {
             self.points.clone()
         }
     }
-}
 
-impl Annotation for Stroke {
-    fn draw(&self, cr: &cairo::Context) {
+    pub fn draw(&self, cr: &cairo::Context) {
         if self.points.is_empty() {
             return;
         }
@@ -103,10 +96,8 @@ impl RectAnnotation {
             h: self.height,
         }
     }
-}
 
-impl Annotation for RectAnnotation {
-    fn draw(&self, cr: &cairo::Context) {
+    pub fn draw(&self, cr: &cairo::Context) {
         self.color.set_source(cr);
         cr.set_line_width(self.line_width);
         cr.set_line_join(cairo::LineJoin::Miter);
@@ -159,10 +150,8 @@ impl TextAnnotation {
     fn halo_width(&self) -> f64 {
         self.size / 4.0
     }
-}
 
-impl Annotation for TextAnnotation {
-    fn draw(&self, cr: &cairo::Context) {
+    pub fn draw(&self, cr: &cairo::Context) {
         let (layout, top) = self.layout(pangocairo::functions::create_layout(cr));
         cr.move_to(self.x, top);
         pangocairo::functions::layout_path(cr, &layout);
@@ -246,10 +235,8 @@ impl AnnotationItem {
         }
         moved
     }
-}
 
-impl Annotation for AnnotationItem {
-    fn draw(&self, cr: &cairo::Context) {
+    pub fn draw(&self, cr: &cairo::Context) {
         match self {
             AnnotationItem::Stroke(s) => s.draw(cr),
             AnnotationItem::Rect(r) => r.draw(cr),
