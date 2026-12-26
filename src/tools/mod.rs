@@ -119,12 +119,11 @@ pub struct TextAnnotation {
 /// Halo around the letters: dark around light colors, white around the rest —
 /// the text stays readable on any part of the screenshot.
 fn halo_color(color: Color) -> Color {
-    let halo = if color.luminance() > 0.6 {
+    if color.luminance() > 0.6 {
         Color::BLACK
     } else {
         Color::WHITE
-    };
-    halo.with_alpha(color.a)
+    }
 }
 
 impl TextAnnotation {
@@ -293,8 +292,6 @@ mod tests {
         let blue = Color::new(0.3, 0.5, 1.0, 1.0);
         assert_eq!(halo_color(yellow), Color::BLACK);
         assert_eq!(halo_color(blue), Color::WHITE);
-        // The halo fades together with the text
-        assert_eq!(halo_color(blue.with_alpha(0.5)).a, 0.5);
     }
 
     #[test]

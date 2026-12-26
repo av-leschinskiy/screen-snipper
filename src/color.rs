@@ -24,14 +24,6 @@ impl Color {
         Self::new(r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0)
     }
 
-    pub const fn with_alpha(self, a: f32) -> Self {
-        Self { a, ..self }
-    }
-
-    pub const fn opaque(self) -> Self {
-        self.with_alpha(1.0)
-    }
-
     /// Perceived brightness: 0 for black, 1 for white.
     pub fn luminance(self) -> f32 {
         0.2126 * self.r + 0.7152 * self.g + 0.0722 * self.b
@@ -42,16 +34,10 @@ impl Color {
         cr.set_source_rgba(self.r.into(), self.g.into(), self.b.into(), self.a.into());
     }
 
-    /// `#rrggbb`, without the opacity.
+    /// `#rrggbb`, as in CSS. Every color the application offers is opaque.
     pub fn hex(self) -> String {
         let [r, g, b] = self.rgb8_components();
         format!("#{r:02x}{g:02x}{b:02x}")
-    }
-
-    /// The color as a CSS `rgba(r,g,b,a)` value.
-    pub fn css(self) -> String {
-        let [r, g, b] = self.rgb8_components();
-        format!("rgba({r},{g},{b},{})", self.a)
     }
 
     fn rgb8_components(self) -> [u8; 3] {
@@ -84,24 +70,10 @@ mod tests {
     }
 
     #[test]
-    fn test_hex_and_css_keep_8_bit_components() {
+    fn test_hex_keeps_8_bit_components() {
         assert_eq!(Color::rgb8(0xe8, 0x59, 0x0c).hex(), "#e8590c");
-        assert_eq!(Color::rgb8(0xe8, 0x59, 0x0c).css(), "rgba(232,89,12,1)");
         for v in 0..=255 {
             assert_eq!(Color::rgb8(v, v, v).rgb8_components(), [v, v, v]);
         }
-    }
-
-    #[test]
-    fn test_css_carries_the_opacity() {
-        assert_eq!(Color::WHITE.with_alpha(0.5).css(), "rgba(255,255,255,0.5)");
-    }
-
-    #[test]
-    fn test_opaque_drops_only_the_transparency() {
-        assert_eq!(
-            Color::new(0.1, 0.2, 0.3, 0.4).opaque(),
-            Color::new(0.1, 0.2, 0.3, 1.0)
-        );
     }
 }

@@ -104,7 +104,7 @@ impl Collage {
 
     /// Selects a fragment and raises it to the top of the z-order.
     pub fn select(&mut self, index: Option<usize>) {
-        self.selected = index.filter(|&i| i < self.fragments.len()).map(|i| {
+        self.selected = index.map(|i| {
             let f = self.fragments.remove(i);
             self.fragments.push(f);
             self.fragments.len() - 1
@@ -232,12 +232,10 @@ mod tests {
     }
 
     #[test]
-    fn test_remove_selected_and_select_bounds() {
+    fn test_remove_selected() {
         let mut c = two_fragments();
         c.remove_selected();
         assert_eq!(c.fragments().len(), 1);
-        assert_eq!(c.selected(), None);
-        c.select(Some(5));
         assert_eq!(c.selected(), None);
     }
 

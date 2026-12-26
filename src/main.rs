@@ -90,16 +90,7 @@ fn main() -> gtk4::glib::ExitCode {
             return 1;
         };
         match cli.command {
-            None => capture::start_capture(app, {
-                let app = app.clone();
-                move |path| {
-                    if let Err(e) =
-                        editor::open_editor(&app, path, editor::EditorOptions::captured_image())
-                    {
-                        eprintln!("{e}");
-                    }
-                }
-            }),
+            None => capture::start_capture(app),
             Some(Commands::Edit { path }) => {
                 // A relative path is relative to the launching process directory
                 let path = cmdline.cwd().map_or(path.clone(), |cwd| cwd.join(&path));
@@ -127,10 +118,8 @@ fn main() -> gtk4::glib::ExitCode {
 fn icon_search_candidates() -> Vec<std::path::PathBuf> {
     let mut paths = Vec::new();
 
-    // Running from the project root (cargo run).
-    paths.push(std::path::PathBuf::from("data/icons"));
-
-    // Next to the executable: target/debug/screen-snipper → ../../data/icons.
+    // Next to the executable: target/debug/screen-snipper → ../../data/icons, and
+    // bin/screen-snipper → ../share/icons of a package run without installing it.
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             paths.push(dir.join("../../data/icons"));

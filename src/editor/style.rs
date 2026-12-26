@@ -83,7 +83,7 @@ fn window_border_css(color: Color) -> String {
     format!(
         "window.screen-snipper-bordered {{ border: {}px solid {}; }}",
         WINDOW_BORDER_WIDTH,
-        color.css(),
+        color.hex(),
     )
 }
 
@@ -164,7 +164,7 @@ fn color_button_css(class: &str, color: Color, size: i32) -> String {
     format!(
         "{} {{ background: {}; color: {}; border-radius: 4px; min-width: {}px; min-height: {}px; padding: 0; }}",
         class,
-        color.css(),
+        color.hex(),
         mark,
         size, size,
     )

@@ -55,7 +55,6 @@ fn build_window(app: &libadwaita::Application) -> Rc<Canvas> {
         .title("Board")
         .default_width(DEFAULT_WIDTH)
         .default_height(DEFAULT_HEIGHT)
-        .icon_name(crate::APP_ID)
         .build();
 
     let toasts = libadwaita::ToastOverlay::new();

@@ -208,7 +208,6 @@ fn build_window(app: &libadwaita::Application, title: &str) -> libadwaita::Appli
     let window = libadwaita::ApplicationWindow::builder()
         .application(app)
         .title(title)
-        .icon_name(crate::APP_ID)
         .build();
     window.add_css_class("screen-snipper-bordered");
     window

@@ -64,7 +64,7 @@ fn children(parent: &impl IsA<gtk::Widget>) -> impl Iterator<Item = gtk::Widget>
 /// A sample line of the given width across an area of `(w, h)`, no thicker than the area.
 fn draw_width_sample(cr: &cairo::Context, color: Color, line_width: f64, (w, h): (i32, i32)) {
     let line_width = line_width.min(f64::from(h));
-    color.opaque().set_source(cr);
+    color.set_source(cr);
     cr.set_line_width(line_width);
     cr.set_line_cap(cairo::LineCap::Round);
     let (y, r) = (f64::from(h) / 2.0, line_width / 2.0);
@@ -254,7 +254,7 @@ pub(super) fn build_bottom_bar(
     {
         let state = state.clone();
         swatch.set_draw_func(move |_, cr, w, h| {
-            state.borrow().brush.color().opaque().set_source(cr);
+            state.borrow().brush.color().set_source(cr);
             cr.arc(
                 w as f64 / 2.0,
                 h as f64 / 2.0,
