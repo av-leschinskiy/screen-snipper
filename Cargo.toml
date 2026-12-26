@@ -6,7 +6,7 @@ edition = "2021"
 [dependencies]
 gtk4 = { version = "0.9", features = ["v4_16"] }
 libadwaita = { version = "0.7", features = ["v1_6"] }
-ashpd = { version = "0.11", features = ["gtk4"] }
+ashpd = "0.11"
 # cairo-rs draws in the modules without GTK and needs PNG support. gio is named to turn on
 # the GLib 2.80 API (printerr_literal)
 cairo-rs = { version = "0.20", features = ["png"] }

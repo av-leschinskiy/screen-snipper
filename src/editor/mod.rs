@@ -980,7 +980,10 @@ impl Editor {
         }
         // At a zoom the canvas asks for the zoomed image size and scrolls; when
         // fitting it asks for nothing and fit_transform shrinks the image into the window
-        let zoomed = |size: i32| st.zoom.map_or(0, |z| (size as f64 * z).ceil() as i32);
+        let zoomed = |length: i32| {
+            st.zoom
+                .map_or(0, |zoom| view::zoomed_length(length.into(), zoom) as i32)
+        };
         da.set_content_width(zoomed(crop.width));
         da.set_content_height(zoomed(crop.height));
         for (name, enabled) in [

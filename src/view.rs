@@ -95,10 +95,14 @@ pub fn zoom_for_area(area_w: f64, area_h: f64, page_w: f64, page_h: f64) -> f64 
         .clamp(ZOOM_STEPS[0], ZOOM_STEPS[ZOOM_STEPS.len() - 1])
 }
 
-/// Canvas length along one axis at a zoom: the zoomed content in whole pixels (the
-/// canvas asks for that), at least the visible page.
-pub fn zoom_canvas(content: f64, zoom: f64, page: f64) -> f64 {
-    page.max((content * zoom).ceil())
+/// Length of the zoomed content along one axis in whole pixels, which the canvas asks for.
+pub fn zoomed_length(content: f64, zoom: f64) -> f64 {
+    (content * zoom).ceil()
+}
+
+/// Canvas length along one axis at a zoom: the zoomed content, at least the visible page.
+fn zoom_canvas(content: f64, zoom: f64, page: f64) -> f64 {
+    page.max(zoomed_length(content, zoom))
 }
 
 /// Scale and offset at a set zoom on a page of the given size: the content is

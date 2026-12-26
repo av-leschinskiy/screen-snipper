@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use super::model::Collage;
-use super::render::{self, MARGIN};
+use super::render;
 use crate::view::{fit_transform, View, CANVAS_BG};
 // Outline of the selected fragment
 const SELECTION_RGB: (f64, f64, f64) = (0.21, 0.52, 0.89);
@@ -23,21 +23,20 @@ struct Drag {
     grab_dy: f64,
 }
 
-/// Collage-to-screen placement: the paper with its margins fitted into the window,
-/// with padding around it.
+/// Collage-to-screen placement: the paper fitted into the window, with padding around it.
 fn compute_view(collage: &Collage, w: f64, h: f64) -> Option<View> {
-    let b = collage.bounds()?;
+    let paper = render::paper(collage)?;
     let pad = VIEW_PADDING_PX;
     let fit = fit_transform(
-        b.w + 2.0 * MARGIN,
-        b.h + 2.0 * MARGIN,
+        paper.w,
+        paper.h,
         (w - 2.0 * pad).max(1.0),
         (h - 2.0 * pad).max(1.0),
     );
     Some(View {
         scale: fit.scale,
         offset: (fit.offset.0 + pad, fit.offset.1 + pad),
-        origin: (b.x - MARGIN, b.y - MARGIN),
+        origin: (paper.x, paper.y),
     })
 }
 
@@ -132,15 +131,9 @@ impl Canvas {
         cr.scale(view.scale, view.scale);
         cr.translate(-view.origin.0, -view.origin.1);
 
-        // White "paper" — exactly what ends up in the final file
-        if let Some(b) = collage.bounds() {
+        if let Some(paper) = render::paper(&collage) {
             cr.set_source_rgb(1.0, 1.0, 1.0);
-            cr.rectangle(
-                b.x - MARGIN,
-                b.y - MARGIN,
-                b.w + 2.0 * MARGIN,
-                b.h + 2.0 * MARGIN,
-            );
+            cr.rectangle(paper.x, paper.y, paper.w, paper.h);
             let _ = cr.fill();
         }
         if let Err(e) = render::paint_fragments(cr, &collage) {

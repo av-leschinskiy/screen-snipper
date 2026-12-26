@@ -352,3 +352,17 @@ pub(super) fn build_bottom_bar(
 
     (bar, mark_options)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+
+    /// Otherwise no check mark would show the choice in use.
+    #[test]
+    fn test_default_color_and_width_are_on_offer() {
+        let default = Config::default();
+        assert!(COLOR_PALETTE.iter().any(|&(_, c)| c == default.color));
+        assert!(LINE_WIDTHS.contains(&default.width));
+    }
+}

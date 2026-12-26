@@ -1,9 +1,16 @@
 //! Renders the collage into the final image.
 
 use super::model::Collage;
+use crate::geometry::Rect;
 
-/// White margins around the collage.
-pub const MARGIN: f64 = 16.0;
+// White margins around the collage
+const MARGIN: f64 = 16.0;
+
+/// The white paper under the collage, exactly what the final image shows: the bounding
+/// box of the fragments plus margins.
+pub fn paper(collage: &Collage) -> Option<Rect> {
+    collage.bounds().map(|bounds| bounds.expanded(MARGIN))
+}
 
 /// Paints fragments in z-order in collage coordinates (1:1).
 pub fn paint_fragments(cr: &cairo::Context, collage: &Collage) -> Result<(), cairo::Error> {
@@ -14,16 +21,15 @@ pub fn paint_fragments(cr: &cairo::Context, collage: &Collage) -> Result<(), cai
     Ok(())
 }
 
-/// Final image: bounding box of the fragments plus margins, white background.
+/// Final image: the fragments on their paper.
 pub fn render(collage: &Collage) -> Result<cairo::ImageSurface, cairo::Error> {
-    let b = collage.bounds().unwrap_or_default();
-    let w = (b.w + 2.0 * MARGIN).ceil() as i32;
-    let h = (b.h + 2.0 * MARGIN).ceil() as i32;
+    let paper = paper(collage).unwrap_or_default();
+    let (w, h) = (paper.w.ceil() as i32, paper.h.ceil() as i32);
     let out = cairo::ImageSurface::create(cairo::Format::ARgb32, w, h)?;
     let cr = cairo::Context::new(&out)?;
     cr.set_source_rgb(1.0, 1.0, 1.0);
     cr.paint()?;
-    cr.translate(MARGIN - b.x, MARGIN - b.y);
+    cr.translate(-paper.x, -paper.y);
     paint_fragments(&cr, collage)?;
     drop(cr);
     Ok(out)
