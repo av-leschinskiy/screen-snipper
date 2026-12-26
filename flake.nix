@@ -53,17 +53,22 @@
         nativeInstallCheckInputs = [ pkgs.desktop-file-utils ];
         installCheckPhase = ''
           runHook preInstallCheck
-          installed() { test -f "$out/share/$1" || { echo "the package lacks share/$1"; exit 1; }; }
+          check() { "$@" || { echo "install check failed: $*"; exit 1; }; }
 
           id=$(sed -n 's/^const APP_ID: &str = "\(.*\)";$/\1/p' src/main.rs)
-          installed "applications/$id.desktop"
-          installed "icons/hicolor/512x512/apps/$id.png"
-          grep -qx "Icon=$id" "$out/share/applications/$id.desktop"
-          desktop-file-validate "$out/share/applications/$id.desktop"
+          desktop=$out/share/applications/$id.desktop
+          icons=$out/share/icons/hicolor
 
-          for icon in $(grep -rhoE '${manifest.name}-[a-z-]+-symbolic' src | sort -u); do
-            installed "icons/hicolor/scalable/actions/$icon.svg"
+          check desktop-file-validate "$desktop"
+          check grep -qx "Icon=$id" "$desktop"
+          check grep -qx "Exec=${manifest.name}" "$desktop"
+          for size in "$icons"/*x*; do
+            check test -f "$size/apps/$id.png"
           done
+          for icon in $(grep -rhoE '${manifest.name}-[a-z-]+-symbolic' src | sort -u); do
+            check test -f "$icons/scalable/actions/$icon.svg"
+          done
+          check grep -q gsettings-schemas/gtk4 "$out/bin/${manifest.name}"
           runHook postInstallCheck
         '';
       };
