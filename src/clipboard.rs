@@ -55,9 +55,9 @@ thread_local! {
         const { RefCell::new(None) };
 }
 
-/// On Wayland the copied screenshot lives in this process: closing the last window
-/// would quit it and empty the clipboard. The app stays up without windows until
-/// another app takes the clipboard.
+/// On Wayland the copied screenshot lives in this process. When it exits, GNOME offers on
+/// only the PNG, and nothing if it has not read that yet; Remmina needs the BMP to paste
+/// into Windows. So the app stays up without windows until another app takes the clipboard.
 fn hold_while_clipboard_is_ours(clipboard: &gdk::Clipboard) {
     if CLIPBOARD_HOLD.with_borrow(Option::is_some) {
         return;
