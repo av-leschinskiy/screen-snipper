@@ -2,7 +2,7 @@
 use futures_channel::oneshot;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -26,9 +26,16 @@ pub fn start_capture(app: &libadwaita::Application) {
 }
 
 async fn capture_and_edit(app: &libadwaita::Application) -> Result<()> {
+    thread_local!(static LAST_PICTURE: RefCell<PathBuf> = RefCell::default());
+
     let Some(original) = take_portal_screenshot().await? else {
         return Ok(());
     };
+    // GNOME answers every waiting request with the same picture: after a double press of
+    // the shortcut one of them opens it
+    if LAST_PICTURE.replace(original.clone()) == original {
+        return Ok(());
+    }
     // The portal file stays as the untouched original: the editor saves the drawing and
     // crop into our copy, and a botched edit can start over from the original
     let path = copy_to_our_folder(&original).map_err(|e| format!("couldn't save it: {e}"))?;
