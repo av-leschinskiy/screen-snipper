@@ -20,10 +20,9 @@ use crate::clipboard;
 use crate::config::Config;
 use crate::geometry::{Point, Rect};
 use crate::help::keys;
-use crate::tools::brush::BrushTool;
-use crate::tools::AnnotationItem;
+use crate::tools::{AnnotationItem, Brush};
 use crate::{files, paths, view, Result};
-use document::Document;
+use document::{Crop, Document};
 use panels::{build_bottom_bar, build_header_menu};
 use state::{ActiveTool, EditorState, Effect, Gesture, SELECTION_PAD_PX};
 use style::{shared_css, WINDOW_BORDER_WIDTH};
@@ -80,7 +79,10 @@ pub fn open_editor(
     let state = Rc::new(RefCell::new(EditorState::new(
         Document::new(surface),
         path.clone(),
-        BrushTool::new(cfg.color, cfg.width),
+        Brush {
+            color: cfg.color,
+            width: cfg.width,
+        },
     )));
 
     let filename = paths::display_title(&path);
@@ -389,44 +391,48 @@ fn draw_gesture(cr: &cairo::Context, state: &EditorState, scale: f64) {
     let crop = state.doc.crop();
     cr.save().ok();
     cr.translate(-crop.x as f64, -crop.y as f64);
-    if let Some(stroke) = state.brush.current_stroke() {
-        stroke.draw(cr);
-    }
-    if let Gesture::Typing { draft, .. } = &state.gesture {
-        draft.draw(cr);
-    }
-    if let (Gesture::Moving { .. }, Some((_, item))) = (&state.gesture, state.live_mark()) {
-        item.draw(cr);
-    }
-    if let Some(rect) = state
-        .rect
-        .current_rect(state.brush.color(), state.brush.width())
-    {
-        if matches!(state.gesture, Gesture::ZoomArea) {
+    match &state.gesture {
+        Gesture::Idle => {}
+        Gesture::Stroke(stroke) => stroke.draw(cr),
+        Gesture::Typing { draft, .. } => draft.draw(cr),
+        Gesture::Moving { .. } => {
+            if let Some((_, item)) = state.live_mark() {
+                item.draw(cr);
+            }
+        }
+        &Gesture::ZoomArea { from, to } => {
             // The area may reach over the background around the image
             cr.reset_clip();
-            draw_dashed_frame(cr, rect.outline(), scale);
-        } else if state.active_tool == ActiveTool::Crop {
-            // Shade what will be cut off, outline what stays
-            cr.set_fill_rule(cairo::FillRule::EvenOdd);
-            cr.rectangle(
-                crop.x as f64,
-                crop.y as f64,
-                crop.width as f64,
-                crop.height as f64,
-            );
-            cr.rectangle(rect.x, rect.y, rect.width, rect.height);
-            cr.set_source_rgba(0.0, 0.0, 0.0, CROP_SHADE_ALPHA);
-            let _ = cr.fill();
-            cr.set_source_rgb(1.0, 1.0, 1.0);
-            cr.set_line_width(1.0 / scale);
-            cr.rectangle(rect.x, rect.y, rect.width, rect.height);
-            let _ = cr.stroke();
-        } else {
-            rect.draw(cr);
+            draw_dashed_frame(cr, Rect::from_corners(from, to), scale);
+        }
+        &Gesture::Area { from, to } => {
+            let area = Rect::from_corners(from, to);
+            if state.active_tool == ActiveTool::Crop {
+                draw_crop_area(cr, &crop, area, scale);
+            } else {
+                state.brush.outline(area).draw(cr);
+            }
         }
     }
     cr.restore().ok();
+}
+
+/// Shades the part of the image a crop will cut off and outlines what stays.
+fn draw_crop_area(cr: &cairo::Context, crop: &Crop, area: Rect, scale: f64) {
+    cr.set_fill_rule(cairo::FillRule::EvenOdd);
+    cr.rectangle(
+        crop.x as f64,
+        crop.y as f64,
+        crop.width as f64,
+        crop.height as f64,
+    );
+    cr.rectangle(area.x, area.y, area.w, area.h);
+    cr.set_source_rgba(0.0, 0.0, 0.0, CROP_SHADE_ALPHA);
+    let _ = cr.fill();
+    cr.set_source_rgb(1.0, 1.0, 1.0);
+    cr.set_line_width(1.0 / scale);
+    cr.rectangle(area.x, area.y, area.w, area.h);
+    let _ = cr.stroke();
 }
 
 /// Pointer on the canvas: the left button draws, moves the live mark or outlines an

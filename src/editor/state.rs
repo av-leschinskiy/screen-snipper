@@ -5,10 +5,10 @@ use std::path::PathBuf;
 
 use super::document::Document;
 use crate::geometry::{Point, Rect};
-use crate::tools::brush::BrushTool;
-use crate::tools::rect::RectTool;
-use crate::tools::{AnnotationItem, TextAnnotation};
+use crate::tools::{AnnotationItem, Brush, Stroke, TextAnnotation};
 
+// A smaller area is a click without a drag or a flat line, image pixels
+const MIN_AREA_SIZE: f64 = 2.0;
 // Jitter tolerance of a finished brush stroke, screen pixels
 const SIMPLIFY_TOLERANCE_PX: f64 = 4.0;
 // Margin of the selection frame around a mark and reach of a press that grabs the
@@ -46,10 +46,18 @@ impl ActiveTool {
 /// What the pointer or the text entry is in the middle of, one thing at a time.
 pub(super) enum Gesture {
     Idle,
-    /// The button is down with the brush, rectangle or crop tool; the tool holds the points
-    Drawing,
-    /// Ctrl+drag over an area to zoom into, whatever the tool; the rect tool holds the area
-    ZoomArea,
+    /// The button is down with the brush
+    Stroke(Stroke),
+    /// The button is down with the rectangle or crop tool
+    Area {
+        from: Point,
+        to: Point,
+    },
+    /// Ctrl+drag over an area to zoom into, whatever the tool
+    ZoomArea {
+        from: Point,
+        to: Point,
+    },
     /// Drag of the live mark: press point and current point, image coordinates
     Moving {
         from: Point,
@@ -85,8 +93,7 @@ pub(super) struct EditorState {
     pub(super) active_tool: ActiveTool,
     // The drawing tool to return to after a crop: cropping is a one-off step
     last_drawing_tool: ActiveTool,
-    pub(super) brush: BrushTool,
-    pub(super) rect: RectTool,
+    pub(super) brush: Brush,
     pub(super) gesture: Gesture,
     // The mark added last stays live: it can be moved, removed or retyped until
     // another one is started
@@ -99,14 +106,13 @@ pub(super) struct EditorState {
 }
 
 impl EditorState {
-    pub(super) fn new(doc: Document, file_path: PathBuf, brush: BrushTool) -> Self {
+    pub(super) fn new(doc: Document, file_path: PathBuf, brush: Brush) -> Self {
         Self {
             doc,
             file_path,
             active_tool: ActiveTool::Brush,
             last_drawing_tool: ActiveTool::Brush,
             brush,
-            rect: RectTool::new(),
             gesture: Gesture::Idle,
             selected: None,
             zoom: None,
@@ -123,7 +129,10 @@ impl EditorState {
     pub(super) fn is_drawing(&self) -> bool {
         matches!(
             self.gesture,
-            Gesture::Drawing | Gesture::ZoomArea | Gesture::Moving { .. }
+            Gesture::Stroke(_)
+                | Gesture::Area { .. }
+                | Gesture::ZoomArea { .. }
+                | Gesture::Moving { .. }
         )
     }
 
@@ -184,8 +193,7 @@ impl EditorState {
             return Effect::None;
         }
         if zoom_area {
-            self.rect.press(at.0, at.1);
-            self.gesture = Gesture::ZoomArea;
+            self.gesture = Gesture::ZoomArea { from: at, to: at };
             return Effect::None;
         }
         // On the live mark a press moves it, a double click on text retypes it
@@ -212,12 +220,10 @@ impl EditorState {
         if self.image_contains(at) {
             match self.active_tool {
                 ActiveTool::Brush => {
-                    self.brush.press(at.0, at.1);
-                    self.gesture = Gesture::Drawing;
+                    self.gesture = Gesture::Stroke(self.brush.stroke(at));
                 }
                 ActiveTool::Rect | ActiveTool::Crop => {
-                    self.rect.press(at.0, at.1);
-                    self.gesture = Gesture::Drawing;
+                    self.gesture = Gesture::Area { from: at, to: at };
                 }
                 // The text starts where the button is released
                 ActiveTool::Text => {}
@@ -231,13 +237,10 @@ impl EditorState {
     pub(super) fn drag(&mut self, at: Point, straight: bool) -> bool {
         match &mut self.gesture {
             Gesture::Idle | Gesture::Typing { .. } => return false,
-            Gesture::ZoomArea => self.rect.motion(at.0, at.1),
-            Gesture::Moving { to, .. } => *to = at,
-            Gesture::Drawing => match self.active_tool {
-                ActiveTool::Brush => self.brush.motion(at.0, at.1, straight),
-                ActiveTool::Rect | ActiveTool::Crop => self.rect.motion(at.0, at.1),
-                ActiveTool::Text => {}
-            },
+            Gesture::Area { to, .. }
+            | Gesture::ZoomArea { to, .. }
+            | Gesture::Moving { to, .. } => *to = at,
+            Gesture::Stroke(stroke) => stroke.extend_to(at, straight),
         }
         true
     }
@@ -251,12 +254,9 @@ impl EditorState {
                 self.gesture = typing;
                 Effect::None
             }
-            Gesture::ZoomArea => {
-                self.rect.motion(at.0, at.1);
+            Gesture::ZoomArea { from, .. } => {
                 // A Ctrl+click with a shaking hand is not an area to zoom into
-                let area = self
-                    .rect
-                    .release_bounds()
+                let area = dragged_area(from, at)
                     .filter(|area| area.w.max(area.h) * scale >= MOVE_THRESHOLD_PX);
                 area.map_or(Effect::Redraw, Effect::ZoomTo)
             }
@@ -271,38 +271,27 @@ impl EditorState {
                 }
                 Effect::Sync
             }
-            Gesture::Drawing | Gesture::Idle => self.release_tool(at, scale, straight),
-        }
-    }
-
-    /// The release ends the active tool's mark.
-    fn release_tool(&mut self, at: Point, scale: f64, straight: bool) -> Effect {
-        let (color, width) = (self.brush.color(), self.brush.width());
-        match self.active_tool {
-            ActiveTool::Brush => {
-                self.brush.motion(at.0, at.1, straight);
+            Gesture::Stroke(mut stroke) => {
+                stroke.extend_to(at, straight);
                 // Jitter is judged in screen pixels: what is invisible at this scale goes
-                if let Some(stroke) = self.brush.release(SIMPLIFY_TOLERANCE_PX / scale) {
-                    self.selected = Some(self.doc.add(AnnotationItem::Stroke(stroke)));
-                }
+                stroke.finish(SIMPLIFY_TOLERANCE_PX / scale);
+                self.selected = Some(self.doc.add(AnnotationItem::Stroke(stroke)));
+                Effect::Sync
             }
-            ActiveTool::Rect => {
-                self.rect.motion(at.0, at.1);
-                if let Some(rect) = self.rect.release(color, width) {
-                    self.selected = Some(self.doc.add(AnnotationItem::Rect(rect)));
+            Gesture::Area { from, .. } => {
+                let area = dragged_area(from, at);
+                if self.active_tool == ActiveTool::Crop {
+                    if area.is_some_and(|area| self.doc.crop_to(area)) {
+                        return Effect::Cropped(self.last_drawing_tool);
+                    }
+                } else if let Some(area) = area {
+                    let rect = AnnotationItem::Rect(self.brush.outline(area));
+                    self.selected = Some(self.doc.add(rect));
                 }
+                Effect::Sync
             }
-            ActiveTool::Crop => {
-                self.rect.motion(at.0, at.1);
-                let cropped = self
-                    .rect
-                    .release_bounds()
-                    .is_some_and(|area| self.doc.crop_to(area.x, area.y, area.w, area.h));
-                if cropped {
-                    return Effect::Cropped(self.last_drawing_tool);
-                }
-            }
-            ActiveTool::Text => {
+            // The text starts where the button is released
+            Gesture::Idle if self.active_tool == ActiveTool::Text => {
                 if !self.image_contains(at) {
                     return Effect::None;
                 }
@@ -311,22 +300,20 @@ impl EditorState {
                         x: at.0,
                         y: at.1,
                         text: String::new(),
-                        color,
-                        size: TextAnnotation::size_for_width(width),
+                        color: self.brush.color,
+                        size: TextAnnotation::size_for_width(self.brush.width),
                     },
                     target: None,
                 };
-                return Effect::EditText(String::new());
+                Effect::EditText(String::new())
             }
+            Gesture::Idle => Effect::Sync,
         }
-        Effect::Sync
     }
 
     /// Forgets a cancelled gesture (e.g. claimed by the system), otherwise the
     /// unfinished stroke would stay on screen but never reach the file. Typed text stays.
     pub(super) fn cancel(&mut self) {
-        self.brush.cancel();
-        self.rect.cancel();
         if self.is_drawing() {
             self.gesture = Gesture::Idle;
         }
@@ -395,6 +382,11 @@ impl EditorState {
     }
 }
 
+/// The dragged area; None for a click without a drag or a flat line.
+fn dragged_area(from: Point, to: Point) -> Option<Rect> {
+    Some(Rect::from_corners(from, to)).filter(|a| a.w >= MIN_AREA_SIZE && a.h >= MIN_AREA_SIZE)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -406,7 +398,10 @@ mod tests {
         EditorState::new(
             Document::new(image),
             PathBuf::from("/x/a.png"),
-            BrushTool::new(Color::new(1.0, 0.0, 0.0, 1.0), 2.0),
+            Brush {
+                color: Color::new(1.0, 0.0, 0.0, 1.0),
+                width: 2.0,
+            },
         )
     }
 
@@ -447,6 +442,51 @@ mod tests {
         ));
     }
 
+    fn live_stroke(st: &EditorState) -> Stroke {
+        match st.live_mark() {
+            Some((_, AnnotationItem::Stroke(stroke))) => stroke,
+            _ => panic!("the live mark is not a stroke"),
+        }
+    }
+
+    #[test]
+    fn test_finished_stroke_loses_jitter_and_keeps_the_brush() {
+        let mut st = state();
+        st.brush.color = Color::new(0.0, 1.0, 0.0, 1.0);
+        st.brush.width = 5.0;
+        st.press((10.0, 20.0), 1.0, false, false);
+        st.drag((30.0, 40.0), false);
+        st.release((50.0, 60.0), 1.0, false);
+        let stroke = live_stroke(&st);
+        // The middle point lies on the line
+        assert_eq!(stroke.points, [(10.0, 20.0), (50.0, 60.0)]);
+        assert!(stroke.smooth);
+        assert_eq!((stroke.color, stroke.width), (st.brush.color, 5.0));
+    }
+
+    #[test]
+    fn test_straight_stroke_keeps_only_its_ends() {
+        let mut st = state();
+        st.press((0.0, 0.0), 1.0, false, false);
+        st.drag((5.0, 29.0), false);
+        st.drag((10.0, 3.0), true);
+        st.release((60.0, 4.0), 1.0, true);
+        assert_eq!(live_stroke(&st).points, [(0.0, 0.0), (60.0, 4.0)]);
+    }
+
+    #[test]
+    fn test_click_leaves_a_dot_but_no_rectangle() {
+        let mut st = state();
+        drag(&mut st, (10.0, 20.0), (10.0, 20.0));
+        assert_eq!(live_stroke(&st).points.first(), Some(&(10.0, 20.0)));
+        st.set_tool(ActiveTool::Rect);
+        drag(&mut st, (10.0, 20.0), (10.0, 20.0));
+        assert!(st.live_mark().is_none());
+        // Neither does a flat line
+        drag(&mut st, (10.0, 20.0), (90.0, 20.5));
+        assert!(st.live_mark().is_none());
+    }
+
     #[test]
     fn test_press_on_the_background_starts_nothing() {
         let mut st = state();
@@ -478,7 +518,7 @@ mod tests {
         assert_eq!(st.hidden_mark(), None);
         assert!(matches!(
             st.live_mark(),
-            Some((0, AnnotationItem::Rect(r))) if (r.x, r.y) == (20.0, 20.0)
+            Some((0, AnnotationItem::Rect(r))) if (r.rect.x, r.rect.y) == (20.0, 20.0)
         ));
 
         // A click with a shaking hand is not a move
@@ -592,7 +632,6 @@ mod tests {
         assert_eq!(st.active_tool, ActiveTool::Brush);
         st.cancel();
         assert!(!st.is_drawing());
-        assert!(st.brush.current_stroke().is_none());
         assert!(st.set_tool(ActiveTool::Rect));
         // Nothing reached the document
         assert_eq!(st.release((30.0, 30.0), 1.0, false), Effect::Sync);

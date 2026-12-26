@@ -254,7 +254,7 @@ pub(super) fn build_bottom_bar(
     {
         let state = state.clone();
         swatch.set_draw_func(move |_, cr, w, h| {
-            state.borrow().brush.color().set_source(cr);
+            state.borrow().brush.color.set_source(cr);
             cr.arc(
                 w as f64 / 2.0,
                 h as f64 / 2.0,
@@ -276,7 +276,7 @@ pub(super) fn build_bottom_bar(
         let state = state.clone();
         width_preview.set_draw_func(move |_, cr, w, h| {
             let brush = &state.borrow().brush;
-            draw_width_sample(cr, brush.color(), brush.width(), (w, h));
+            draw_width_sample(cr, brush.color, brush.width, (w, h));
         });
     }
     let color_btn = gtk::MenuButton::builder()
@@ -302,7 +302,7 @@ pub(super) fn build_bottom_bar(
         let popover = popover.downgrade();
         let (swatch, width_preview) = (swatch.downgrade(), width_preview.downgrade());
         btn.connect_clicked(move |_| {
-            state.borrow_mut().brush.set_color(color);
+            state.borrow_mut().brush.color = color;
             persist_config(|c| c.color = color);
             for preview in [swatch.upgrade(), width_preview.upgrade()]
                 .into_iter()
@@ -325,7 +325,7 @@ pub(super) fn build_bottom_bar(
             let Some(color_grid) = color_grid.upgrade() else {
                 return;
             };
-            let current = state.borrow().brush.color();
+            let current = state.borrow().brush.color;
             for (button, &(_, color)) in children(&color_grid).zip(COLOR_PALETTE) {
                 mark_current(&button, color == current);
                 if color == current {
@@ -340,7 +340,7 @@ pub(super) fn build_bottom_bar(
     mark_options.append(&color_btn);
 
     // --- Width (MenuButton + Popover) ---
-    let current_width = state.borrow().brush.width();
+    let current_width = state.borrow().brush.width;
 
     let width_label = gtk::Label::new(Some(&format!("{}px", current_width as i32)));
     let width_content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -373,7 +373,7 @@ pub(super) fn build_bottom_bar(
         {
             let state = state.clone();
             sample.set_draw_func(move |_, cr, width, height| {
-                draw_width_sample(cr, state.borrow().brush.color(), w, (width, height));
+                draw_width_sample(cr, state.borrow().brush.color, w, (width, height));
             });
         }
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -395,7 +395,7 @@ pub(super) fn build_bottom_bar(
         let (width_label, width_preview) = (width_label.downgrade(), width_preview.downgrade());
         let width_popover = width_popover.downgrade();
         btn.connect_clicked(move |_| {
-            state.borrow_mut().brush.set_width(w);
+            state.borrow_mut().brush.width = w;
             persist_config(|c| c.width = w);
             if let Some(label) = width_label.upgrade() {
                 label.set_label(&format!("{}px", w as i32));
@@ -418,7 +418,7 @@ pub(super) fn build_bottom_bar(
             let Some(width_box) = width_box.upgrade() else {
                 return;
             };
-            let current = state.borrow().brush.width();
+            let current = state.borrow().brush.width;
             for (button, &w) in children(&width_box).zip(LINE_WIDTHS) {
                 let Some(row) = button.first_child() else {
                     continue;

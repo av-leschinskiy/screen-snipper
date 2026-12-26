@@ -1,5 +1,6 @@
 //! Screenshot with a drawing, without GTK: annotations, their later changes and crops,
 //! undo/redo history, unsaved-changes mark and the final image.
+use crate::geometry::Rect;
 use crate::tools::AnnotationItem;
 
 /// The kept part of the original screenshot, in its pixels. Annotations stay in
@@ -97,12 +98,12 @@ impl Document {
 
     /// Crops to the area (image coordinates) within the current crop. Edges go out
     /// to whole pixels, so nothing selected is lost. False if nothing changed.
-    pub fn crop_to(&mut self, x: f64, y: f64, width: f64, height: f64) -> bool {
+    pub fn crop_to(&mut self, area: Rect) -> bool {
         let current = self.crop();
-        let left = (x.floor() as i32).max(current.x);
-        let top = (y.floor() as i32).max(current.y);
-        let right = ((x + width).ceil() as i32).min(current.x + current.width);
-        let bottom = ((y + height).ceil() as i32).min(current.y + current.height);
+        let left = (area.x.floor() as i32).max(current.x);
+        let top = (area.y.floor() as i32).max(current.y);
+        let right = (area.right().ceil() as i32).min(current.x + current.width);
+        let bottom = (area.bottom().ceil() as i32).min(current.y + current.height);
         let crop = Crop {
             x: left,
             y: top,
@@ -212,10 +213,12 @@ mod tests {
     /// Marker rectangle: x tells annotations apart in the history.
     fn rect(x: f64) -> AnnotationItem {
         AnnotationItem::Rect(RectAnnotation {
-            x,
-            y: 2.0,
-            width: 4.0,
-            height: 4.0,
+            rect: Rect {
+                x,
+                y: 2.0,
+                w: 4.0,
+                h: 4.0,
+            },
             color: Color::new(1.0, 0.0, 0.0, 1.0),
             line_width: 2.0,
         })
@@ -225,10 +228,14 @@ mod tests {
         doc.history
             .iter()
             .map(|edit| match edit {
-                Edit::Annotate(AnnotationItem::Rect(r)) => r.x,
+                Edit::Annotate(AnnotationItem::Rect(r)) => r.rect.x,
                 _ => unreachable!(),
             })
             .collect()
+    }
+
+    fn area(x: f64, y: f64, w: f64, h: f64) -> Rect {
+        Rect { x, y, w, h }
     }
 
     /// ARGB32 little-endian pixel: [B, G, R, A].
@@ -308,7 +315,7 @@ mod tests {
         let mut doc = Document::new(white(10, 10));
         doc.add(rect(2.0));
         // Fractional edges go out to whole pixels: x 1..9, y 1..9
-        assert!(doc.crop_to(1.5, 1.2, 7.0, 7.5));
+        assert!(doc.crop_to(area(1.5, 1.2, 7.0, 7.5)));
         let mut out = doc.render().unwrap();
         assert_eq!((out.width(), out.height()), (8, 8));
         // The outline at x=2 of the original is at x=1 of the crop
@@ -319,7 +326,7 @@ mod tests {
     #[test]
     fn test_crop_is_undone_like_a_drawing() {
         let mut doc = Document::new(white(10, 10));
-        doc.crop_to(0.0, 0.0, 5.0, 5.0);
+        doc.crop_to(area(0.0, 0.0, 5.0, 5.0));
         doc.mark_clean();
         doc.undo();
         assert!(doc.is_dirty());
@@ -331,8 +338,8 @@ mod tests {
     #[test]
     fn test_crop_stays_within_the_previous_crop() {
         let mut doc = Document::new(white(10, 10));
-        doc.crop_to(2.0, 2.0, 6.0, 6.0);
-        doc.crop_to(0.0, 4.0, 20.0, 20.0);
+        doc.crop_to(area(2.0, 2.0, 6.0, 6.0));
+        doc.crop_to(area(0.0, 4.0, 20.0, 20.0));
         assert_eq!(
             doc.crop(),
             Crop {
@@ -343,8 +350,8 @@ mod tests {
             }
         );
         // Outside the current crop or the same area — nothing to do
-        assert!(!doc.crop_to(0.0, 0.0, 1.0, 1.0));
-        assert!(!doc.crop_to(2.0, 4.0, 6.0, 4.0));
+        assert!(!doc.crop_to(area(0.0, 0.0, 1.0, 1.0)));
+        assert!(!doc.crop_to(area(2.0, 4.0, 6.0, 4.0)));
         assert!(!doc.can_redo() && doc.can_undo());
     }
 
@@ -353,9 +360,9 @@ mod tests {
         let mut doc = Document::new(white(10, 10));
         let size = |doc: &Document| (doc.crop().width, doc.crop().height);
         doc.add(rect(1.0));
-        doc.crop_to(0.0, 0.0, 8.0, 8.0);
+        doc.crop_to(area(0.0, 0.0, 8.0, 8.0));
         doc.add(rect(2.0));
-        doc.crop_to(0.0, 0.0, 6.0, 8.0);
+        doc.crop_to(area(0.0, 0.0, 6.0, 8.0));
         doc.undo();
         assert_eq!(size(&doc), (8, 8));
         doc.undo();
@@ -369,7 +376,7 @@ mod tests {
         // A rejected crop keeps the redo branch and the saved state
         doc.undo();
         doc.mark_clean();
-        assert!(!doc.crop_to(0.0, 0.0, 8.0, 8.0));
+        assert!(!doc.crop_to(area(0.0, 0.0, 8.0, 8.0)));
         assert!(doc.can_redo() && !doc.is_dirty());
     }
 
@@ -388,9 +395,9 @@ mod tests {
         assert!(doc.annotation(id).is_none());
         // Undo goes back through the versions
         doc.undo();
-        assert!(matches!(doc.annotation(id), Some(AnnotationItem::Rect(r)) if r.x == 5.0));
+        assert!(matches!(doc.annotation(id), Some(AnnotationItem::Rect(r)) if r.rect.x == 5.0));
         doc.undo();
-        assert!(matches!(doc.annotation(id), Some(AnnotationItem::Rect(r)) if r.x == 2.0));
+        assert!(matches!(doc.annotation(id), Some(AnnotationItem::Rect(r)) if r.rect.x == 2.0));
         doc.undo();
         assert!(doc.annotation(id).is_none());
     }

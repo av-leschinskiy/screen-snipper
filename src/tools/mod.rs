@@ -1,13 +1,37 @@
-//! Annotations (stroke, rectangle, text) and the tools that create them.
-pub mod brush;
+//! Annotations (stroke, rectangle, text) and the brush they are drawn with.
 pub mod path;
-pub mod rect;
 
 use pangocairo::pango;
 use pangocairo::prelude::*;
 
 use crate::color::Color;
 use crate::geometry::{Point, Rect};
+
+/// What new marks are drawn with.
+pub struct Brush {
+    pub color: Color,
+    pub width: f64,
+}
+
+impl Brush {
+    /// A stroke starting at the point.
+    pub fn stroke(&self, start: Point) -> Stroke {
+        Stroke {
+            points: vec![start],
+            color: self.color,
+            width: self.width,
+            smooth: false,
+        }
+    }
+
+    pub fn outline(&self, rect: Rect) -> RectAnnotation {
+        RectAnnotation {
+            rect,
+            color: self.color,
+            line_width: self.width,
+        }
+    }
+}
 
 /// Brush stroke — points with a color and width; a finished stroke is drawn as a
 /// smooth curve through them.
@@ -20,13 +44,12 @@ pub struct Stroke {
 }
 
 impl Stroke {
-    pub fn new(color: Color, width: f64) -> Self {
-        Self {
-            points: Vec::new(),
-            color,
-            width,
-            smooth: false,
+    /// Follows the pointer; straight: a line from the press point instead of freehand (Shift).
+    pub fn extend_to(&mut self, to: Point, straight: bool) {
+        if straight {
+            self.points.truncate(1);
         }
+        self.points.push(to);
     }
 
     /// Finishes the stroke: drops jitter within tolerance and turns on smoothing.
@@ -34,10 +57,6 @@ impl Stroke {
     pub fn finish(&mut self, tolerance: f64) {
         self.points = path::simplify(&self.points, tolerance);
         self.smooth = true;
-    }
-
-    pub fn add_point(&mut self, x: f64, y: f64) {
-        self.points.push((x, y));
     }
 
     /// The line as drawn: the smooth curve once finished, the raw polyline before.
@@ -78,30 +97,18 @@ impl Stroke {
 /// Rectangular outline without fill.
 #[derive(Clone, Debug)]
 pub struct RectAnnotation {
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
+    /// The rectangle along the middle of its line.
+    pub rect: Rect,
     pub color: Color,
     pub line_width: f64,
 }
 
 impl RectAnnotation {
-    /// The rectangle along the middle of its line.
-    pub fn outline(&self) -> Rect {
-        Rect {
-            x: self.x,
-            y: self.y,
-            w: self.width,
-            h: self.height,
-        }
-    }
-
     pub fn draw(&self, cr: &cairo::Context) {
         self.color.set_source(cr);
         cr.set_line_width(self.line_width);
         cr.set_line_join(cairo::LineJoin::Miter);
-        cr.rectangle(self.x, self.y, self.width, self.height);
+        cr.rectangle(self.rect.x, self.rect.y, self.rect.w, self.rect.h);
         let _ = cr.stroke();
     }
 }
@@ -189,7 +196,7 @@ impl AnnotationItem {
                     h: y1 - y0 + s.width,
                 }
             }
-            AnnotationItem::Rect(r) => r.outline().expanded(r.line_width / 2.0),
+            AnnotationItem::Rect(r) => r.rect.expanded(r.line_width / 2.0),
             AnnotationItem::Text(t) => {
                 let context = pangocairo::FontMap::default().create_context();
                 let (layout, top) = t.layout(pango::Layout::new(&context));
@@ -216,9 +223,8 @@ impl AnnotationItem {
             AnnotationItem::Stroke(_) => false,
             AnnotationItem::Rect(r) => {
                 let reach = r.line_width / 2.0 + pad;
-                let inner = r.outline().expanded(-reach);
-                within(r.outline().expanded(reach))
-                    && !(inner.w > 0.0 && inner.h > 0.0 && within(inner))
+                let inner = r.rect.expanded(-reach);
+                within(r.rect.expanded(reach)) && !(inner.w > 0.0 && inner.h > 0.0 && within(inner))
             }
             AnnotationItem::Text(_) => within(self.bounds().expanded(pad)),
         }
@@ -229,7 +235,7 @@ impl AnnotationItem {
         let mut moved = self.clone();
         match &mut moved {
             AnnotationItem::Stroke(_) => {}
-            AnnotationItem::Rect(r) => (r.x, r.y) = (r.x + dx, r.y + dy),
+            AnnotationItem::Rect(r) => (r.rect.x, r.rect.y) = (r.rect.x + dx, r.rect.y + dy),
             AnnotationItem::Text(t) => (t.x, t.y) = (t.x + dx, t.y + dy),
         }
         moved
@@ -248,13 +254,16 @@ impl AnnotationItem {
 mod tests {
     use super::*;
 
+    fn brush(color: Color, width: f64) -> Brush {
+        Brush { color, width }
+    }
+
     #[test]
     fn test_single_point_stroke_draws_a_dot() {
         let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 10, 10).unwrap();
         let cr = cairo::Context::new(&surface).unwrap();
-        let mut stroke = Stroke::new(Color::new(1.0, 0.0, 0.0, 1.0), 4.0);
-        stroke.add_point(5.0, 5.0);
-        stroke.draw(&cr);
+        let red = Color::new(1.0, 0.0, 0.0, 1.0);
+        brush(red, 4.0).stroke((5.0, 5.0)).draw(&cr);
         drop(cr);
         let stride = surface.stride() as usize;
         let data = surface.data().unwrap();
@@ -297,14 +306,12 @@ mod tests {
     #[test]
     fn test_bounds_include_line_width() {
         let red = Color::new(1.0, 0.0, 0.0, 1.0);
-        let rect = AnnotationItem::Rect(RectAnnotation {
+        let rect = AnnotationItem::Rect(brush(red, 4.0).outline(Rect {
             x: 10.0,
             y: 20.0,
-            width: 30.0,
-            height: 40.0,
-            color: red,
-            line_width: 4.0,
-        });
+            w: 30.0,
+            h: 40.0,
+        }));
         assert_eq!(
             rect.bounds(),
             Rect {
@@ -314,9 +321,8 @@ mod tests {
                 h: 44.0
             }
         );
-        let mut stroke = Stroke::new(red, 2.0);
-        stroke.add_point(5.0, 9.0);
-        stroke.add_point(1.0, 3.0);
+        let mut stroke = brush(red, 2.0).stroke((5.0, 9.0));
+        stroke.extend_to((1.0, 3.0), false);
         assert_eq!(
             AnnotationItem::Stroke(stroke).bounds(),
             Rect {
@@ -360,14 +366,13 @@ mod tests {
 
     #[test]
     fn test_rect_is_hit_by_its_outline_not_inside() {
-        let rect = AnnotationItem::Rect(RectAnnotation {
+        let red = Color::new(1.0, 0.0, 0.0, 1.0);
+        let rect = AnnotationItem::Rect(brush(red, 4.0).outline(Rect {
             x: 0.0,
             y: 0.0,
-            width: 100.0,
-            height: 50.0,
-            color: Color::new(1.0, 0.0, 0.0, 1.0),
-            line_width: 4.0,
-        });
+            w: 100.0,
+            h: 50.0,
+        }));
         assert!(rect.hits(-4.0, 20.0, 3.0));
         assert!(rect.hits(50.0, 53.0, 3.0));
         assert!(!rect.hits(50.0, 25.0, 3.0));
@@ -376,9 +381,8 @@ mod tests {
 
     #[test]
     fn test_stroke_is_never_hit() {
-        let mut stroke = Stroke::new(Color::new(1.0, 0.0, 0.0, 1.0), 4.0);
-        stroke.add_point(0.0, 0.0);
-        stroke.add_point(100.0, 100.0);
+        let mut stroke = brush(Color::new(1.0, 0.0, 0.0, 1.0), 4.0).stroke((0.0, 0.0));
+        stroke.extend_to((100.0, 100.0), false);
         assert!(!AnnotationItem::Stroke(stroke).hits(50.0, 50.0, 3.0));
     }
 }
