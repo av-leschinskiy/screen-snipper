@@ -57,8 +57,10 @@ The owner's personal NixOS configuration (checkout `~/nixos-config-personal`)
 packages the application from this repository: it builds the binary, installs the
 desktop file, and copies `data/icons`. Its lock file pins the source revision. It
 also owns the keyboard shortcut and the entries in the dock and the app folder. To
-update the installed application, run `nix-host update screen-snipper`; the
-**Screen Snipper** section of its desktop documentation describes the procedure.
+update the installed application, publish the change on `main` of this repository and
+run `nix-host update screen-snipper` there. The command changes only the lock file:
+commit it, then switch the system. The **Screen Snipper** section of its desktop
+documentation has the details.
 
 ## Invariants
 
