@@ -36,10 +36,8 @@ pub struct Document {
     image: cairo::ImageSurface,
     history: Vec<Edit>,
     redo_stack: Vec<Edit>,
-    // Counts the changes of the history
-    revision: u64,
-    // The revision the file holds; any other revision is an unsaved drawing
-    saved: u64,
+    // There are changes the file does not hold yet
+    dirty: bool,
 }
 
 impl Document {
@@ -48,8 +46,7 @@ impl Document {
             image,
             history: Vec::new(),
             redo_stack: Vec::new(),
-            revision: 0,
-            saved: 0,
+            dirty: false,
         }
     }
 
@@ -127,23 +124,15 @@ impl Document {
     fn push(&mut self, edit: Edit) {
         self.redo_stack.clear();
         self.history.push(edit);
-        self.changed();
+        self.dirty = true;
     }
 
     pub fn undo(&mut self) {
-        if move_last(&mut self.history, &mut self.redo_stack) {
-            self.changed();
-        }
+        self.dirty |= move_last(&mut self.history, &mut self.redo_stack);
     }
 
     pub fn redo(&mut self) {
-        if move_last(&mut self.redo_stack, &mut self.history) {
-            self.changed();
-        }
-    }
-
-    fn changed(&mut self) {
-        self.revision += 1;
+        self.dirty |= move_last(&mut self.redo_stack, &mut self.history);
     }
 
     pub fn can_undo(&self) -> bool {
@@ -155,23 +144,12 @@ impl Document {
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.revision != self.saved
+        self.dirty
     }
 
-    /// Names the drawing as it is now, for `mark_saved` once it is in the file.
-    pub fn revision(&self) -> u64 {
-        self.revision
-    }
-
-    /// The file now holds the drawing as it was at `revision`. Changes made while the
-    /// file was being written stay unsaved.
-    pub fn mark_saved(&mut self, revision: u64) {
-        self.saved = revision;
-    }
-
-    /// Changes were saved or deliberately discarded.
+    /// The file now holds the drawing.
     pub fn mark_clean(&mut self) {
-        self.saved = self.revision;
+        self.dirty = false;
     }
 
     /// Paints the cropped screenshot with its annotations; (0, 0) is the crop corner,
@@ -431,22 +409,5 @@ mod tests {
         doc.paint(&cr, Some(id), false).unwrap();
         drop(cr);
         assert_eq!(pixel(&mut out, 2, 4), [255, 255, 255, 255]);
-    }
-
-    #[test]
-    fn test_changes_made_during_a_save_stay_unsaved() {
-        let mut doc = Document::new(white(10, 10));
-        doc.add(rect(1.0));
-        // The save takes the picture, then the user draws on while the file is written
-        let written = doc.revision();
-        doc.add(rect(3.0));
-        doc.mark_saved(written);
-        assert!(doc.is_dirty());
-        // The next save catches up
-        doc.mark_saved(doc.revision());
-        assert!(!doc.is_dirty());
-        // Undo takes the drawing away from what the file holds
-        doc.undo();
-        assert!(doc.is_dirty());
     }
 }

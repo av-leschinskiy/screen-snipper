@@ -117,7 +117,7 @@ mod tests {
     }
 
     #[test]
-    fn test_save_png_works_on_another_thread() {
+    fn test_save_png_writes_the_pixels() {
         let dir = std::env::temp_dir().join(format!("ss-png-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("a.png");
@@ -126,13 +126,7 @@ mod tests {
         cr.set_source_rgb(0.0, 1.0, 0.0);
         cr.paint().unwrap();
         drop(cr);
-        // The pixels alone can cross threads, the way the editor saves
-        let pixels = surface.take_data().unwrap();
-        let to = path.clone();
-        std::thread::spawn(move || save_png(&pixels.into_inner(), &to))
-            .join()
-            .unwrap()
-            .unwrap();
+        save_png(&surface, &path).unwrap();
         let mut back =
             cairo::ImageSurface::create_from_png(&mut std::fs::File::open(&path).unwrap()).unwrap();
         assert_eq!((back.width(), back.height()), (3, 2));

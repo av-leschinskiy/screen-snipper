@@ -67,7 +67,7 @@ something else. The drawing is saved into the screenshot file when you close
 the window, or at any time with the save shortcut. A dot after the title means
 there are unsaved changes.
 
-If the file can't be saved, the window comes back and offers to close without
+If the file can't be saved, the window stays open and offers to close without
 saving. To keep the drawing, copy it before closing.
 
 The menu at the top right saves the drawing, shows the file in the file manager
