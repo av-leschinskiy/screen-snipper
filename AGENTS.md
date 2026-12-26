@@ -6,8 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Screen Snipper is a screenshot and annotation tool written in Rust for GNOME on Wayland.
 The package name in `Cargo.toml` sets the command name. Directories, icons, and the
-application ID follow `APP_NAME` and `APP_ID` in `src/main.rs`. Before 2026-10-11, the
-application was called `snip`. It does not migrate data from the old installation.
+application ID follow `APP_NAME` and `APP_ID` in `src/main.rs`.
 
 - `screen-snipper` captures a screenshot through the XDG Desktop Portal. Select a region to crop the image and open it in the editor.
 - `screen-snipper edit <path>` opens an existing PNG in the editor.

@@ -32,13 +32,6 @@ impl Color {
         self.with_alpha(1.0)
     }
 
-    /// False when a component is outside 0..=1, as in a hand-edited config.
-    pub fn is_valid(self) -> bool {
-        <[f32; 4]>::from(self)
-            .iter()
-            .all(|v| (0.0..=1.0).contains(v))
-    }
-
     /// Perceived brightness: 0 for black, 1 for white.
     pub fn luminance(self) -> f32 {
         0.2126 * self.r + 0.7152 * self.g + 0.0722 * self.b
@@ -102,14 +95,6 @@ mod tests {
     #[test]
     fn test_css_carries_the_opacity() {
         assert_eq!(Color::WHITE.with_alpha(0.5).css(), "rgba(255,255,255,0.5)");
-    }
-
-    #[test]
-    fn test_is_valid_rejects_components_outside_the_range() {
-        assert!(Color::new(0.0, 0.5, 1.0, 1.0).is_valid());
-        assert!(!Color::new(2.0, 0.0, 0.0, 1.0).is_valid());
-        assert!(!Color::new(0.0, -0.1, 0.0, 1.0).is_valid());
-        assert!(!Color::new(0.0, 0.0, f32::NAN, 1.0).is_valid());
     }
 
     #[test]

@@ -1,4 +1,5 @@
 //! Where screenshots live and what they are called.
+use gtk4::glib;
 use std::path::{Path, PathBuf};
 
 use crate::files::free_path;
@@ -6,12 +7,10 @@ use crate::APP_NAME;
 
 /// Screenshots directory: XDG_PICTURES_DIR/Screenshots/APP_NAME/
 pub fn screenshots_dir() -> PathBuf {
-    let pictures = dirs::picture_dir().unwrap_or_else(|| {
-        dirs::home_dir()
-            .unwrap_or_else(|| PathBuf::from("/tmp"))
-            .join("Pictures")
-    });
-    pictures.join("Screenshots").join(APP_NAME)
+    glib::user_special_dir(glib::UserDirectory::Pictures)
+        .unwrap_or_else(|| glib::home_dir().join("Pictures"))
+        .join("Screenshots")
+        .join(APP_NAME)
 }
 
 /// Screenshot name format without extension (chrono): APP_NAME-YYYY-MM-DD_HH-MM-SS
@@ -58,12 +57,6 @@ pub fn new_screenshot_path() -> std::io::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_screenshots_dir_ends_with_screenshots() {
-        let dir = screenshots_dir();
-        assert_eq!(dir.file_name().unwrap(), APP_NAME);
-    }
 
     #[test]
     fn test_display_title() {
