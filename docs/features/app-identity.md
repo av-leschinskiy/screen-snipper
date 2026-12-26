@@ -71,6 +71,10 @@ update the installed application, run `nix-host update screen-snipper`; the
   input: the package, the dock, and the app folder. If the command also changes,
   update the keyboard shortcut at the same time. Until then, the lock file keeps
   the system on the previous commit.
+- **Wrap the binary with `wrapGAppsHook4` in the package.** GTK aborts the whole
+  process when it cannot find its own GSettings schemas, which the dialog behind
+  **Window Border Color…** reads. The environment of a program started with a GNOME
+  keyboard shortcut does not contain them.
 - **Use only standard hicolor sizes for the application icon.** GNOME ignores
   directories for nonstandard sizes.
 - **Keep all desktop assets in `data/`.** The package installs them from this

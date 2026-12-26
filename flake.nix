@@ -19,7 +19,6 @@
         pango
         gdk-pixbuf
         graphene
-        dbus
       ];
 
       docAtoms = pkgs.callPackage ./vendor/doc-atoms { };
@@ -56,6 +55,7 @@
           cargo
           clippy
           rustfmt
+          dbus # dbus-run-session
           docAtoms
         ];
 
