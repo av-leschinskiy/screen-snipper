@@ -49,15 +49,6 @@ fn main() -> gtk4::glib::ExitCode {
     // the command itself runs in the command-line handler of the main instance
     Cli::parse();
 
-    // The Tokio reactor is needed by zbus/ashpd (D-Bus I/O).
-    // The GLib executor polls futures, but zbus I/O uses the Tokio reactor.
-    let rt = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(1)
-        .enable_all()
-        .build()
-        .expect("failed to create tokio runtime");
-    let _guard = rt.enter();
-
     // One instance per session: a second launch forwards its arguments to the main
     // process, so the editor sees the board window and puts the screenshot on it directly
     let app = libadwaita::Application::builder()
