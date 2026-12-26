@@ -82,7 +82,12 @@ async fn take_portal_screenshot() -> Result<Option<PathBuf>> {
             gio::DBusCallFlags::NONE,
             -1,
         )
-        .await?;
+        .await
+        .map_err(|mut e| {
+            // The D-Bus name of the error would fill the visible line of a notification
+            gio::DBusError::strip_remote_error(&mut e);
+            e
+        })?;
         Ok(answer.await?)
     }
     .await;
