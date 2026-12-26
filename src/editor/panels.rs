@@ -5,12 +5,9 @@ use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::style::{
-    apply_border_color, border_palette, persist_config, COLOR_PALETTE, COLOR_POPOVER_BTN_SIZE,
-};
+use super::style::{persist_config, COLOR_PALETTE, COLOR_POPOVER_BTN_SIZE};
 use super::{ActiveTool, EditorState};
 use crate::color::Color;
-use crate::config::Config;
 
 // Diameter of the current color swatch
 const COLOR_SWATCH_SIZE: i32 = 16;
@@ -28,10 +25,6 @@ const BAR_MARGIN_V: i32 = 8;
 const GROUP_GAP: i32 = 16;
 // Available line widths
 const LINE_WIDTHS: &[f64] = &[1.0, 2.0, 4.0, 8.0];
-// The menu item that holds the border palette (its `custom` attribute)
-const BORDER_PALETTE_ITEM: &str = "border-palette";
-// Number of columns in the border palette grid
-const BORDER_GRID_COLS: usize = 8;
 
 /// Palette preset button: the color comes from its CSS class, the name is for the
 /// tooltip and screen readers, which can't see the color.
@@ -73,24 +66,16 @@ fn draw_width_sample(cr: &cairo::Context, color: Color, line_width: f64, (w, h):
     let _ = cr.stroke();
 }
 
-/// Header menu: the file actions, the window border color in a submenu, and help.
-/// The items are actions, so the menu shows their shortcuts.
-pub(super) fn build_header_menu(
-    border_css: &gtk::CssProvider,
-    window: &libadwaita::ApplicationWindow,
-) -> gtk::MenuButton {
+/// Header menu: the file actions, the window border color, and help. The items are
+/// actions, so the menu shows their shortcuts.
+pub(super) fn build_header_menu() -> gtk::MenuButton {
     let file = gio::Menu::new();
     file.append(Some("Save"), Some("win.save"));
     file.append(Some("Show in Files"), Some("win.show-in-files"));
     file.append(Some("Copy File Path"), Some("win.copy-path"));
 
-    // The palette is a widget in a submenu: a color chosen once should not fill the menu
-    let palette_item = gio::MenuItem::new(None, None);
-    palette_item.set_attribute_value("custom", Some(&BORDER_PALETTE_ITEM.to_variant()));
-    let palette = gio::Menu::new();
-    palette.append_item(&palette_item);
     let settings = gio::Menu::new();
-    settings.append_submenu(Some("Window Border Color"), &palette);
+    settings.append(Some("Window Border Color…"), Some("win.border-color"));
 
     let help = gio::Menu::new();
     help.append(Some("Help"), Some("app.help"));
@@ -99,101 +84,11 @@ pub(super) fn build_header_menu(
     for section in [&file, &settings, &help] {
         menu.append_section(None, section);
     }
-
-    let popover = gtk::PopoverMenu::from_model(Some(&menu));
-    popover.add_child(
-        &build_border_palette(border_css, window, &popover),
-        BORDER_PALETTE_ITEM,
-    );
     gtk::MenuButton::builder()
         .icon_name("open-menu-symbolic")
         .tooltip_text("Main Menu")
-        .popover(&popover)
+        .menu_model(&menu)
         .build()
-}
-
-/// Window border colors: the preset grid and the native "Custom Color…" picker.
-/// A choice closes the menu.
-fn build_border_palette(
-    border_css: &gtk::CssProvider,
-    window: &libadwaita::ApplicationWindow,
-    menu: &gtk::PopoverMenu,
-) -> gtk::Box {
-    let vbox = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(8)
-        .margin_start(6)
-        .margin_end(6)
-        .margin_top(6)
-        .margin_bottom(6)
-        .build();
-
-    let grid = gtk::Grid::builder()
-        .row_spacing(6)
-        .column_spacing(6)
-        .build();
-
-    for (i, color) in border_palette().enumerate() {
-        let btn = color_button(&color.hex(), &format!("screen-snipper-border-{i}"));
-
-        let border_css = border_css.clone();
-        let menu = menu.downgrade();
-        btn.connect_clicked(move |_| {
-            apply_border_color(color, &border_css);
-            if let Some(menu) = menu.upgrade() {
-                menu.popdown();
-            }
-        });
-
-        let col = (i % BORDER_GRID_COLS) as i32;
-        let row = (i / BORDER_GRID_COLS) as i32;
-        grid.attach(&btn, col, row, 1, 1);
-    }
-
-    vbox.append(&grid);
-    {
-        let grid = grid.downgrade();
-        menu.connect_show(move |_| {
-            let Some(grid) = grid.upgrade() else {
-                return;
-            };
-            let current = Config::load().border_color;
-            for (button, color) in children(&grid).zip(border_palette()) {
-                mark_current(&button, color == current);
-            }
-        });
-    }
-
-    // "Custom Color…" — native GtkColorDialog
-    let custom_btn = gtk::Button::with_label("Custom Color…");
-    {
-        let border_css = border_css.clone();
-        let menu = menu.downgrade();
-        let window = window.downgrade();
-        custom_btn.connect_clicked(move |_| {
-            let (Some(menu), Some(window)) = (menu.upgrade(), window.upgrade()) else {
-                return;
-            };
-            let dialog = gtk::ColorDialog::new();
-            dialog.set_title("Window Border Color");
-            dialog.set_with_alpha(false);
-            let initial = gtk::gdk::RGBA::from(Config::load().border_color);
-            let border_css = border_css.clone();
-            dialog.choose_rgba(
-                Some(&window),
-                Some(&initial),
-                gio::Cancellable::NONE,
-                move |result| {
-                    if let Ok(color) = result {
-                        apply_border_color(color.into(), &border_css);
-                    }
-                },
-            );
-            menu.popdown();
-        });
-    }
-    vbox.append(&custom_btn);
-    vbox
 }
 
 /// Bottom bar: the tools with their color and width on the left, where the picture

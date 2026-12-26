@@ -25,7 +25,7 @@ use crate::{files, paths, view, Result};
 use document::{Crop, Document};
 use panels::{build_bottom_bar, build_header_menu};
 use state::{ActiveTool, EditorState, Effect, Gesture, SELECTION_PAD_PX};
-use style::{shared_css, WINDOW_BORDER_WIDTH};
+use style::{apply_border_color, register_css, WINDOW_BORDER_WIDTH};
 
 // Opacity of the outline that separates the image from the canvas
 const IMAGE_OUTLINE_ALPHA: f64 = 0.25;
@@ -87,8 +87,7 @@ pub fn open_editor(
 
     let filename = paths::display_title(&path);
     let window = build_window(app, &filename);
-    // The border color is a shared setting, so one provider serves every window of the process
-    let border_css = shared_css(cfg.border_color);
+    register_css(cfg.border_color);
 
     // === Header ===
     let window_title = libadwaita::WindowTitle::new(&filename, &format!("{img_w} × {img_h}"));
@@ -101,11 +100,7 @@ pub fn open_editor(
     let zoom_label = gtk::Label::builder().width_chars(4).build();
     // Without Telegram Desktop installed there is no button and no action
     let telegram = gio::DesktopAppInfo::new(TELEGRAM_DESKTOP_ID);
-    let header = build_header(
-        &window_title,
-        &zoom_label,
-        &build_header_menu(&border_css, &window),
-    );
+    let header = build_header(&window_title, &zoom_label, &build_header_menu());
 
     // === Bottom bar ===
     // The destination buttons are created here and laid out in the bottom bar
@@ -626,6 +621,7 @@ fn install_actions(
         ("save", Action::Save),
         ("show-in-files", Action::ShowInFiles),
         ("copy-path", Action::CopyPath),
+        ("border-color", Action::BorderColor),
         ("delete", Action::Delete),
         ("zoom-in", Action::ZoomIn),
         ("zoom-out", Action::ZoomOut),
@@ -715,6 +711,7 @@ enum Action {
     Save,
     ShowInFiles,
     CopyPath,
+    BorderColor,
     Delete,
     ZoomIn,
     ZoomOut,
@@ -784,6 +781,10 @@ impl Editor {
                     window.clipboard().set_text(&path);
                     self.toast("File path copied");
                 }
+                return;
+            }
+            Action::BorderColor => {
+                self.choose_border_color();
                 return;
             }
             Action::ZoomIn | Action::ZoomOut => {
@@ -858,6 +859,25 @@ impl Editor {
             move |result| {
                 if let Err(e) = result {
                     editor.toast(&format!("Couldn't show the file: {e}"));
+                }
+            },
+        );
+    }
+
+    /// Asks for the color of the border around the editor windows.
+    fn choose_border_color(&self) {
+        let dialog = gtk::ColorDialog::builder()
+            .title("Window Border Color")
+            .with_alpha(false)
+            .build();
+        dialog.choose_rgba(
+            self.window.upgrade().as_ref(),
+            Some(&Config::load().border_color.into()),
+            gio::Cancellable::NONE,
+            |result| {
+                // An error means that the dialog was closed without a choice
+                if let Ok(color) = result {
+                    apply_border_color(color.into());
                 }
             },
         );

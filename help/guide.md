@@ -1,8 +1,8 @@
 # Screen Snipper
 
-Take a screenshot of part of the screen, mark it up with a pencil or a frame, and
-paste it wherever you need it. Several screenshots can be combined into one picture
-on the collage board.
+Take a screenshot of part of the screen, mark it up with a pencil, rectangles or
+text, and paste it wherever you need it. Several screenshots can be combined into
+one picture on the collage board.
 
 ## Take a screenshot
 
@@ -17,13 +17,14 @@ it was taken — open it from there to start over if an edit went wrong.
 
 ## Mark up
 
-![The editor with a frame and a pencil line drawn over a screenshot](images/editor.png)
+![The editor with a rectangle and a pencil line drawn over a screenshot](images/editor.png)
 
 Pick the pencil or the rectangle at the bottom left, then a color and a line
-width next to them; a check mark shows the ones in use. Draw on the screenshot with the left mouse button; a click
-with the pencil leaves a dot, and holding Shift draws a straight line. When you
-release the button, the line is smoothed out. Drawing starts only on the screenshot itself — the
-grey area around it is ignored.
+width next to them; a check mark shows the ones in use. Draw on the screenshot
+with the left mouse button. When you release it, a pencil line is smoothed out.
+A click with the pencil leaves a dot. Hold <kbd>Shift</kbd> to draw a straight
+line from the point where you pressed the button. Drawing starts only on the
+screenshot itself: the grey area around it is ignored.
 
 To add text, pick the **T** tool, click where the text should start and type;
 Enter, Escape or a click elsewhere finishes it. The text takes the chosen color,
@@ -34,10 +35,11 @@ the part to keep. The rest is cut off when you release the button, and the tool
 switches back to the one you drew with. Your drawing is kept; you can crop again
 to cut off more.
 
-The mark you just added stays selected in a dashed frame: drag a rectangle by its
-line or text anywhere on it to move it, press Delete to remove it, double-click
-text to change it. A pencil line stays where you drew it: pressing on it starts the
-next line. Starting the next mark leaves the selected one in place.
+The mark you just added stays selected in a dashed frame. To move it, drag a
+rectangle by its line or text anywhere on it. To change text, double-click it. The
+shortcut that removes the selected mark is listed below. A pencil line stays where
+you drew it: pressing on it starts the next line. Starting the next mark leaves the
+selected one in place.
 
 Mistakes are undone with the arrows at the top left or with the Back and Forward
 buttons on the side of the mouse; a crop is undone the same way. The color and
@@ -50,22 +52,22 @@ the current scale; click it to see the screenshot at actual size and scroll
 around it, click again to fit it back.
 
 To zoom in or out, hold <kbd>Ctrl</kbd> and turn the mouse wheel: the spot under
-the pointer stays in place. To look at a detail, hold <kbd>Ctrl</kbd> and drag a
-frame around it: the framed area fills the window. The wheel alone scrolls
-around. The zoom shortcuts below zoom around the middle of the window; the scale button or its shortcut fits the
-screenshot back. Zoomed in, the screenshot shows its pixels sharply, so even a
-1px mark can be placed exactly.
+the pointer stays in place. To look at a detail, hold <kbd>Ctrl</kbd> and drag
+around it: the area you outline fills the window. The wheel alone scrolls around.
+The zoom shortcuts below zoom around the middle of the window; the scale button or
+its shortcut fits the screenshot back. Zoomed in, the screenshot shows its pixels
+sharply, so even a 1px mark can be placed exactly.
 
 ## Copy and save
 
 **Copy**, the button with two sheets next to **Copy and Close**, puts the
 screenshot with your drawing on the clipboard and keeps the window open. A check
 mark on the button confirms it. **Copy and Close** copies it the same way and
-closes the window.
-The copy stays on the clipboard after the window closes, until you copy
-something else. The drawing is saved into the screenshot file when you close
-the window, or at any time with the save shortcut. A dot after the title means
-there are unsaved changes.
+closes the window. The copy stays on the clipboard after the window closes, until
+you copy something else.
+
+The drawing is saved into the screenshot file when you close the window, or at any
+time with the save shortcut. A dot after the title means there are unsaved changes.
 
 If the file can't be saved, the window stays open and offers to close without
 saving. To keep the drawing, copy it before closing.
@@ -88,25 +90,20 @@ the top left or its shortcut.
 
 Drag the pieces with the mouse: near another piece they snap to its edges and
 center. To remove a piece, click it and press the bin button at the top left or
-Delete. **Combine** merges everything into one screenshot with white margins and
-opens it in the editor, where you can draw on it and copy it.
+use its shortcut. **Combine** merges everything into one screenshot with white
+margins and opens it in the editor, where you can draw on it and copy it.
 
 Closing a board that still has pieces asks before discarding them.
 
 ## Window border
 
-![The Window Border Color submenu: a grid of colors and Custom Color…](images/menu.png)
-
-The colored frame around the editor window tells it apart from the window you
-took the screenshot of. Pick its color under **Window Border Color** in the menu
-at the top right.
+The colored border around the editor window tells it apart from the window you
+took the screenshot of. To change its color, choose **Window Border Color…** in the
+menu at the top right.
 
 ## Keyboard shortcuts
 
 <!-- shortcuts -->
-
-While drawing with the pencil, hold <kbd>Shift</kbd> to draw a straight line from
-the point where you pressed the button.
 
 ## Command line
 
