@@ -124,6 +124,7 @@ pub fn open_editor(
     let board_btn = gtk::Button::builder()
         .icon_name("screen-snipper-board-symbolic")
         .tooltip_text("Add to Board: put the screenshot on the collage board and close this window")
+        .action_name("win.add-to-board")
         .build();
     board_btn.update_property(&[gtk::accessible::Property::Label("Add to Board")]);
     let telegram_btn = telegram.as_ref().map(telegram_button);
@@ -169,7 +170,6 @@ pub fn open_editor(
     connect_text_entry(&editor, &text_entry, &text_popover);
     connect_history_buttons(&window);
     install_actions(&editor, &window, telegram);
-    connect_add_to_board(&editor, &board_btn, app);
     connect_autosave(&editor, &window);
 
     // === Assemble window ===
@@ -193,9 +193,8 @@ pub fn open_editor(
     window.present();
 
     if options.copy_on_open {
-        let st = state.borrow();
-        if let Err(e) = clipboard::copy_surface(st.doc.image(), &window.clipboard()) {
-            eprintln!("Failed to copy image on open: {e}");
+        if let Err(e) = editor.copy_to_clipboard() {
+            editor.toast(&format!("Couldn't copy: {e}"));
         }
     }
     Ok(())
@@ -609,6 +608,7 @@ fn install_actions(
         ("redo", Action::Redo),
         ("copy", Action::Copy),
         ("copy-and-close", Action::CopyAndClose),
+        ("add-to-board", Action::AddToBoard),
         ("save", Action::Save),
         ("show-in-files", Action::ShowInFiles),
         ("copy-path", Action::CopyPath),
@@ -638,24 +638,6 @@ fn install_actions(
         });
     }
     window.add_action(&actual_size);
-}
-
-/// "Add to Board": the screenshot with the drawing goes to the board, the editor closes.
-fn connect_add_to_board(editor: &Editor, board_btn: &gtk::Button, app: &libadwaita::Application) {
-    let (editor, app) = (editor.clone(), app.clone());
-    board_btn.connect_clicked(move |_| {
-        let Some(window) = editor.window.upgrade() else {
-            return;
-        };
-        let surface = editor.state.borrow().doc.render();
-        match surface {
-            Ok(surface) => {
-                crate::board::add_to_board(&app, surface);
-                window.close();
-            }
-            Err(e) => eprintln!("Failed to render: {e}"),
-        }
-    });
 }
 
 /// Autosave on close. If saving fails the window stays, otherwise the drawing would be
@@ -742,6 +724,7 @@ enum Action {
     Redo,
     Copy,
     CopyAndClose,
+    AddToBoard,
     Save,
     ShowInFiles,
     CopyPath,
@@ -791,12 +774,16 @@ impl Editor {
                 return;
             }
             Action::CopyAndClose => {
-                // Typed text goes into the copy, not only into the file on close
-                self.finish_text();
                 if self.copy() {
                     if let Some(window) = self.window.upgrade() {
                         window.close();
                     }
+                }
+                return;
+            }
+            Action::AddToBoard => {
+                if let Err(e) = self.add_to_board() {
+                    self.toast(&format!("Couldn't add to the board: {e}"));
                 }
                 return;
             }
@@ -904,21 +891,38 @@ impl Editor {
     }
 
     fn copy_to_clipboard(&self) -> Result<()> {
-        let surface = self.state.borrow().doc.render()?;
+        let picture = self.picture()?;
         let window = self.window.upgrade().ok_or(WINDOW_CLOSED)?;
-        clipboard::copy_surface(&surface, &window.clipboard())?;
+        clipboard::copy_surface(&picture, &window.clipboard())?;
         Ok(())
+    }
+
+    /// Puts the screenshot with the drawing on the board and closes the editor.
+    fn add_to_board(&self) -> Result<()> {
+        let picture = self.picture()?;
+        let window = self.window.upgrade().ok_or(WINDOW_CLOSED)?;
+        let app = window.application().and_downcast().ok_or(WINDOW_CLOSED)?;
+        crate::board::add_to_board(&app, picture);
+        window.close();
+        Ok(())
+    }
+
+    /// The finished picture; every way out of the editor takes it from here. Typed text
+    /// is part of it. An unfinished stroke would not be, so there is no picture then.
+    fn picture(&self) -> Result<cairo::ImageSurface> {
+        self.finish_text();
+        let st = self.state.borrow();
+        if st.is_drawing() {
+            return Err("release the mouse button first".into());
+        }
+        Ok(st.doc.render()?)
     }
 
     /// Saves the screenshot with the drawing to its file.
     fn save(&self) -> Result<()> {
-        self.finish_text();
+        let picture = self.picture()?;
         let mut st = self.state.borrow_mut();
-        // An unfinished stroke would not reach the file
-        if st.is_drawing() {
-            return Err("release the mouse button first".into());
-        }
-        files::save_png(&st.doc.render()?, &st.file_path)?;
+        files::save_png(&picture, &st.file_path)?;
         st.doc.mark_clean();
         Ok(())
     }

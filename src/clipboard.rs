@@ -15,20 +15,16 @@ pub fn copy_surface(
     Ok(())
 }
 
-/// Copies surface pixels into a texture without PNG encoding. Cairo ARGB32
-/// on little-endian is exactly B8G8R8A8 premultiplied, RGB24 (PNG without alpha) is
-/// B8G8R8X8; the reverse conversion is `texture_to_surface`.
+/// Copies the pixels of an ARGB32 surface into a texture without PNG encoding: on
+/// little-endian they are exactly B8G8R8A8 premultiplied. The reverse conversion is
+/// `texture_to_surface`.
 fn surface_to_texture(surface: &cairo::ImageSurface) -> Result<gdk::Texture, cairo::BorrowError> {
-    let format = match surface.format() {
-        cairo::Format::Rgb24 => gdk::MemoryFormat::B8g8r8x8,
-        _ => gdk::MemoryFormat::B8g8r8a8Premultiplied,
-    };
     let mut texture = None;
     surface.with_data(|data| {
         texture = Some(gdk::MemoryTexture::new(
             surface.width(),
             surface.height(),
-            format,
+            gdk::MemoryFormat::B8g8r8a8Premultiplied,
             &glib::Bytes::from(data),
             surface.stride() as usize,
         ));
@@ -107,15 +103,6 @@ mod tests {
         assert_eq!(&pixels[0..4], &[0, 0, 128, 128]);
         let last_row = 22 * 17 * 4;
         assert_eq!(&pixels[last_row..last_row + 4], &[255, 0, 0, 255]);
-    }
-
-    #[test]
-    fn test_surface_to_texture_treats_rgb24_as_opaque() {
-        let surface = cairo::ImageSurface::create(cairo::Format::Rgb24, 2, 2).unwrap();
-        let texture = surface_to_texture(&surface).unwrap();
-        let mut pixels = vec![0u8; 2 * 2 * 4];
-        texture.download(&mut pixels, 2 * 4);
-        assert_eq!(&pixels[0..4], &[0, 0, 0, 255]);
     }
 
     #[test]

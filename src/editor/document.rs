@@ -50,11 +50,6 @@ impl Document {
         }
     }
 
-    /// Original screenshot, without the drawing and the crop.
-    pub fn image(&self) -> &cairo::ImageSurface {
-        &self.image
-    }
-
     /// The current crop: the latest one in the history, otherwise the whole screenshot.
     pub fn crop(&self) -> Crop {
         self.history
